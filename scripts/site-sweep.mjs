@@ -412,6 +412,7 @@ async function checkOneSite(site, kind, {out, headless}, running) {
   await writeFile(wrapper, `#!/bin/sh\nexec '${chrome.replaceAll("'", "'\\''")}' ${headless ? '--headless=new ' : ''}--remote-debugging-port=${port} "$@"\n`, {mode: 0o755});
   const r = {site, kind, did: [], problems: [], notes: []};
   const t0 = Date.now();
+  let demoFolder = null;
   const live = run([site, '--chrome', wrapper], cwd);
   running.live = live.child;
   let browser;
@@ -452,12 +453,15 @@ async function checkOneSite(site, kind, {out, headless}, running) {
     const code = await withTimeout(live.exited, 30000, 'the recorder exiting');
     r.finishedAfterStop = (Date.now() - stoppedAt) / 1000;
     if (code !== 0) r.problems.push({type: 'recorder error', detail: /ERROR: ([^\n]*)/.exec(live.output)?.[1] ?? `exited ${code}`});
-    const [video] = await readdir(join(cwd, 'recordings')).catch(() => []);
-    const [planFile] = (await readdir(join(cwd, 'demos')).catch(() => [])).filter(f => f.endsWith('.json'));
+    // stand-in/<demo>/<demo>-recording.mp4 and <demo>-plan.json
+    const [demo] = (await readdir(join(cwd, 'stand-in')).catch(() => [])).filter(f => !f.startsWith('.'));
+    demoFolder = demo ? join(cwd, 'stand-in', demo) : null;
+    const files = demoFolder ? await readdir(demoFolder).catch(() => []) : [];
+    const video = files.find(f => f.endsWith('-recording.mp4')), planFile = files.find(f => f.endsWith('-plan.json'));
     if (!video) r.problems.push({type: 'no video', detail: 'no video file was saved'});
     else {
-      const bytes = await readFile(join(cwd, 'recordings', video));
-      r.video = {file: join(name, 'recordings', video), mb: +(bytes.length / 1e6).toFixed(1)};
+      const bytes = await readFile(join(demoFolder, video));
+      r.video = {file: join(name, 'stand-in', demo, video), mb: +(bytes.length / 1e6).toFixed(1)};
       r.length = /Your video is ready: \S+ \(([^)]*)\)/.exec(live.output)?.[1];
       if (!bytes.includes('avcC')) r.problems.push({type: 'video not H.264', detail: video});
     }
@@ -467,9 +471,9 @@ async function checkOneSite(site, kind, {out, headless}, running) {
     if (leaks.length || r.tabsAtEnd > 1)
       r.problems.push({type: 'left the recorded tab', detail: leaks.map(d => `${d.kind} "${d.what}" left ${d.tabs} tabs`).join('; ') || `${r.tabsAtEnd} tabs at the end`});
     if (planFile && !r.blocked) {
-      const planPath = join(cwd, 'demos', planFile);
+      const planPath = join(demoFolder, planFile);
       const plan = JSON.parse(await readFile(planPath, 'utf8'));
-      r.plan = join(name, 'demos', planFile);
+      r.plan = join(name, 'stand-in', demo, planFile);
       r.planSteps = plan.steps.map(s => s.action);
       const {missing} = matchSteps(plan.steps, r.did);
       if (missing.length) r.problems.push({type: 'plan is missing a step', detail: missing.join('; ')});
@@ -479,7 +483,7 @@ async function checkOneSite(site, kind, {out, headless}, running) {
       const end = new URL(r.finalUrl);
       const check = {...plan, steps: [...plan.steps,
         {action: 'waitFor', url: `${end.origin}${end.pathname}**`, timeout: 15000, note: 'site sweep: same page as the recording'}]};
-      const checkPath = join(cwd, 'demos', 'sweep-replay.json');
+      const checkPath = join(demoFolder, 'sweep-check-plan.json');
       await writeFile(checkPath, JSON.stringify(check, null, 2));
       const replay = run(['replay', checkPath, '--rehearse', '--confirm-signed-in', ...(headless ? ['--headless'] : [])], cwd);
       running.replay = replay.child;
@@ -500,8 +504,9 @@ async function checkOneSite(site, kind, {out, headless}, running) {
     r.output = live.output;
     r.seconds = Math.round((Date.now() - t0) / 1000);
     // Save disk space: the browser profile is never needed afterwards, and a video only when there was a problem.
-    await rm(join(cwd, '.sessions'), {recursive: true, force: true}).catch(() => {});
-    if (!r.problems.length) await rm(join(cwd, 'recordings'), {recursive: true, force: true}).catch(() => {});
+    await rm(join(cwd, 'stand-in', '.sessions'), {recursive: true, force: true}).catch(() => {});
+    if (!r.problems.length && demoFolder)
+      for (const f of await readdir(demoFolder).catch(() => [])) if (f.endsWith('.mp4')) await rm(join(demoFolder, f), {force: true}).catch(() => {});
   }
   return r;
 }

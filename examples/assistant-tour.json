@@ -1,6 +1,6 @@
 {
   "description": "Sample replay plan for the bundled fictional Harbor Financial site. Replay it to see captions, a highlight and a wait for a streamed assistant answer. No sign-in or real website involved.",
-  "url": "../../examples/sample-site/home.html",
+  "url": "sample-site/home.html",
   "zoom": 1.5,
   "pace": "relaxed",
   "steps": [

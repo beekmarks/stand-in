@@ -30,8 +30,9 @@ function recorderRuntime({versions = process.versions, execPath = process.execPa
 }
 
 // Where videos go when VS Code has no folder open: the usual place for videos, so nothing needs asking.
+// With no folder open, demos go in Movies/stand-in (Videos/stand-in on Windows and Linux).
 function defaultFolder() {
-  return path.join(os.homedir(), process.platform === 'darwin' ? 'Movies' : 'Videos', 'Stand-in');
+  return path.join(os.homedir(), process.platform === 'darwin' ? 'Movies' : 'Videos');
 }
 
 // A replay plan open in the editor: a JSON file with a URL and steps.
@@ -43,7 +44,7 @@ function isPlan(document) {
 
 // The timeline saved beside a recorded video names its plan.
 function timelinePlan(document) {
-  if (document?.uri?.scheme !== 'file' || !document.uri.fsPath.toLowerCase().endsWith('.timeline.json')) return null;
+  if (document?.uri?.scheme !== 'file' || !/[.-]timeline\.json$/i.test(document.uri.fsPath)) return null;
   try {
     const timeline = JSON.parse(document.getText());
     return typeof timeline?.plan === 'string' ? path.resolve(path.dirname(document.uri.fsPath), timeline.plan) : null;
@@ -163,8 +164,13 @@ function createCommands(vscode, extensionPath, {runtime = () => recorderRuntime(
     if (open && isPlan(open) && open.isDirty) await open.save();
     const chosen = await runtimeReady();
     if (!chosen) return;
-    // Videos go next to the recording the plan came from: demos/x.json → recordings/ beside demos/.
-    const cwd = path.basename(path.dirname(planPath)) === 'demos' ? path.dirname(path.dirname(planPath)) : await outputFolder();
+    // Run in the folder that holds the plan's stand-in/ folder (stand-in/<demo>/<demo>-plan.json), or, for a
+    // plan from before stand-in/, the one that holds demos/.
+    const demoFolder = path.dirname(planPath);
+    const inStandIn = path.basename(planPath) === `${path.basename(demoFolder)}-plan.json` &&
+      path.basename(path.dirname(demoFolder)).toLowerCase() === 'stand-in';
+    const cwd = inStandIn ? path.dirname(path.dirname(demoFolder))
+      : path.basename(demoFolder) === 'demos' ? path.dirname(demoFolder) : await outputFolder();
     if (!cwd) return;
     await run([action, planPath], cwd, name, chosen);
   }

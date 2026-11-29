@@ -124,6 +124,28 @@ test('polish uses the plan open in the editor, next to its recording', async () 
   assert.equal(tasks[0].name, 'Polish video');
 });
 
+test('a plan in stand-in/ runs in the folder that holds stand-in/, and its timeline finds it', async () => {
+  const plan = {uri: {scheme: 'file', fsPath: '/videos/stand-in/x.com-2026-11-29-06-30/x.com-2026-11-29-06-30-plan.json'}, isDirty: false,
+    getText: () => JSON.stringify({url: 'https://x.com/', steps: []})};
+  const {commands, tasks} = fixture({active: {document: plan}, selections: [() => assert.fail('no file dialog')]});
+  await commands.replay();
+  assert.equal(tasks[0].execution.options.cwd, '/videos');
+  const timeline = {uri: {scheme: 'file', fsPath: '/videos/stand-in/x.com-2026-11-29-06-30/x.com-2026-11-29-06-30-timeline.json'},
+    getText: () => JSON.stringify({plan: 'x.com-2026-11-29-06-30-plan.json', video: 'x.com-2026-11-29-06-30-recording.mp4', moments: []})};
+  const second = fixture({active: {document: timeline}, selections: [() => assert.fail('no file dialog')]});
+  await second.commands.polish();
+  assert.deepEqual(second.tasks[0].execution.args.slice(1), ['polish', plan.uri.fsPath]);
+  assert.equal(second.tasks[0].execution.options.cwd, '/videos');
+});
+
+test('a plan in a folder that only happens to be called stand-in is not taken for a demo', async () => {
+  const plan = {uri: {scheme: 'file', fsPath: '/repos/stand-in/examples/assistant-tour.json'}, isDirty: false,
+    getText: () => JSON.stringify({url: 'sample-site/home.html', steps: []})};
+  const {commands, tasks} = fixture({active: {document: plan}, workspace: '/work', selections: [() => assert.fail('no file dialog')]});
+  await commands.replay();
+  assert.notEqual(tasks[0].execution.options.cwd, '/repos');
+});
+
 test('polish with the timeline of a recording open uses the plan it names', async () => {
   const timeline = {uri: {scheme: 'file', fsPath: '/videos/recordings/demo.timeline.json'},
     getText: () => JSON.stringify({plan: '../demos/demo.json', video: 'demo.mp4', steps: []})};
@@ -147,7 +169,7 @@ test('with no folder open, recordings go to the videos folder without asking', a
   assert.equal(tasks[0].execution.options.cwd, os.homedir());
   assert.equal(tasks[0].execution.options.env.STAND_IN_FOLDER, videos);
   const {defaultFolder} = require('../extension.cjs');
-  assert.match(defaultFolder(), process.platform === 'darwin' ? /Movies[\\/]Stand-in$/ : /Videos[\\/]Stand-in$/);
+  assert.match(defaultFolder(), process.platform === 'darwin' ? /Movies$/ : /Videos$/);
 });
 
 test('a multi-folder workspace asks once which folder gets recordings, then remembers', async () => {

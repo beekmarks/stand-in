@@ -22,7 +22,7 @@ Every time you stop recording, Stand-in gives you:
 - **Even if something goes wrong.** The video is saved while you record. If you close the tab or Chrome,
   press Ctrl+C, or Chrome crashes before you stop, you still get everything up to that moment.
 - **A record of your steps, so you can make the video again.** Stand-in also saves a list of the
-  clicks and typing in your demo, called a replay plan, in the `demos` folder. Add captions to it and
+  clicks and typing in your demo, called a replay plan, next to the video. Add captions to it and
   Stand-in puts them in your video, without visiting the site again. Or it can repeat those steps and
   record a fresh video, for example after the website changes. See
   [Polish it, or make it again](#polish-it-or-make-it-again).
@@ -61,9 +61,24 @@ message has a button to get it.
 ## What to expect
 
 **When you start.** The address box remembers your last site. Stand-in doesn't ask where to save:
-videos go into the folder open in VS Code or, if none is, into **Movies/Stand-in** in your home folder
-(**Videos/Stand-in** on Windows and Linux). Stand-in keeps the browser session between recordings, so
-once you sign in, the next recording starts signed in too.
+everything goes in a **stand-in** folder, in the folder open in VS Code or, if none is, in **Movies**
+(**Videos** on Windows and Linux). Each demo gets a folder of its own there, named after the site and
+when you recorded it, and every file in it starts with that name and ends with what it is:
+
+```
+stand-in/
+  fidelity.com-2026-11-28-14-11/
+    fidelity.com-2026-11-28-14-11-recording.mp4   the video you recorded
+    fidelity.com-2026-11-28-14-11-plan.json       the replay plan: the file you edit
+    fidelity.com-2026-11-28-14-11-timeline.json   Stand-in's notes for polishing; don't edit
+    fidelity.com-2026-11-28-14-11-polished.mp4    made by Polish
+    fidelity.com-2026-11-28-14-11-replay.mp4      made by Replay
+  .sessions/                                      your browser sign-ins (hidden)
+```
+
+Stand-in keeps the browser session between recordings, so once you sign in, the next recording starts
+signed in too. Demos recorded before the **stand-in** folder existed stay in **demos** and
+**recordings**, and still work.
 
 **While you record.** The tab's title shows ● and the time. Everything happens in the one tab Stand-in
 opened: links and buttons that would open a new tab open right there instead, so they're in the video.
@@ -85,9 +100,9 @@ seconds may be too short to save. See [Troubleshooting](docs/recipes.md) for mor
 Stand-in records everything visible in the tab, including account details, and doesn't blur anything.
 Watch the video first, and use a video editor to remove anything you don't want shown.
 
-The replay plan in **demos** can contain page addresses and text you typed (password fields are left
-out). The hidden **.sessions** folder holds your browser session, including sign-in cookies. Keep both
-private, and don't commit them to version control without checking.
+The replay plan can contain page addresses and text you typed (password fields are left out). The
+hidden **stand-in/.sessions** folder holds your browser session, including sign-in cookies. Keep both
+private, and don't commit the **stand-in** folder to version control without checking.
 
 ## Polish it, or make it again
 
@@ -100,12 +115,12 @@ Both start from the replay plan, and both make a new video, leaving the one you 
 
 ### Polish
 
-1. Choose **Open Replay Plan** in the "Your video is ready" message, or open the `.json` file in
-   **demos**.
+1. Choose **Open Replay Plan** in the "Your video is ready" message, or open the demo's `-plan.json`
+   file in **stand-in**.
 2. Add captions and change pauses (see [the five things people change most](#the-five-things-people-change-most)).
 3. Choose **Stand-in: Polish Video**. The plan that's open in the editor is used straight away. VS Code
    says **Your video is ready** when it's done, for example
-   `wikipedia.org-2026-11-22-14-05-polished.mp4`, next to the video you recorded.
+   `wikipedia.org-2026-11-22-14-05-polished.mp4`, in the demo's folder.
 
 What polish does:
 
@@ -120,15 +135,15 @@ What polish does:
   take effect when you replay; polish lists any it left out. A video recorded with sound gets captions,
   but its pauses stay as they are.
 
-Polish needs the recording the plan came from, and a small `.timeline.json` file Stand-in saves next
-to it. Plans written by hand, or from an earlier version of Stand-in, can only be replayed.
+Polish needs the recording the plan came from, and the `-timeline.json` file Stand-in saves next to
+it. Plans written by hand, or from an earlier version of Stand-in, can only be replayed.
 
 ### Replay
 
 1. Open the plan, as for polish.
 2. Choose **Stand-in: Replay Plan**. The plan that's open in the editor replays straight away.
 3. Each step is listed in the terminal as it runs. VS Code says **Your video is ready** when it's done,
-   for example `wikipedia.org-2026-11-22-14-05-replay.mp4`.
+   for example `wikipedia.org-2026-11-22-14-05-replay.mp4`, in the demo's folder.
 
 What to expect from replay:
 
@@ -193,7 +208,7 @@ else. Replay then waits for the answer, however long it takes. See
 [Waiting for chat answers](docs/plan-format.md#waiting-for-chat-answers).
 
 To try replay without recording anything, download this repository (**Code > Download ZIP**), choose
-**Stand-in: Replay Plan**, and select `demos/sample/assistant-tour.json`. It runs on a fictional site
+**Stand-in: Replay Plan**, and select `examples/assistant-tour.json`. It runs on a fictional site
 included in the repository.
 
 ## Sites that push back
@@ -235,12 +250,12 @@ which needs Node.js 22 or newer. The assistant won't sign in for you.
 ```sh
 npm ci --prefix tools/recorder
 node tools/recorder/record.mjs wikipedia.org
-node tools/recorder/record.mjs polish demos/wikipedia.org-2026-11-22-14-05.json
-node tools/recorder/record.mjs replay demos/wikipedia.org-2026-11-22-14-05.json
+node tools/recorder/record.mjs polish stand-in/wikipedia.org-2026-11-22-14-05/wikipedia.org-2026-11-22-14-05-plan.json
+node tools/recorder/record.mjs replay stand-in/wikipedia.org-2026-11-22-14-05/wikipedia.org-2026-11-22-14-05-plan.json
 ```
 
 It works the same way: Shift twice or Enter to start and stop, Ctrl+C to stop and save. Files go
-into `recordings/` and `demos/` in the current folder. `--rehearse` tries a replay without recording,
+into `stand-in/` in the current folder. `--rehearse` tries a replay without recording,
 `--av1` keeps Chrome's original AV1 video instead of converting it, and `--debug` shows technical
 details.
 

@@ -7,7 +7,7 @@ import {mkdir, open, readFile, realpath, rename, rm, writeFile} from 'node:fs/pr
 import {createHash} from 'node:crypto';
 import {createRequire} from 'node:module';
 import {homedir, platform} from 'node:os';
-import {basename, dirname, join, relative, resolve} from 'node:path';
+import {basename, dirname, join, relative, resolve, sep} from 'node:path';
 import {createInterface} from 'node:readline/promises';
 import {parseArgs} from 'node:util';
 import {pathToFileURL} from 'node:url';
@@ -1677,6 +1677,46 @@ function freeName(base, ...files) {
   }
 }
 
+// Everything Stand-in makes goes in one folder, stand-in/, with a folder for each demo named after the
+// site and when it was recorded. Each file in it is that name and what it is:
+//   stand-in/fidelity.com-2026-11-28-14-11/fidelity.com-2026-11-28-14-11-plan.json      (the one to edit)
+//                                        …-recording.mp4, …-polished.mp4, …-replay.mp4, …-timeline.json
+//   stand-in/.sessions/                  signed-in browser profiles
+const HOME = 'stand-in';
+const FILE_TYPE = /-(plan|recording|timeline|polished|replay)(-\d+)?(-incomplete)?\.(json|mp4)$/i;
+// The demo's name from any of its files: fidelity.com-2026-11-28-14-11.
+const demoName = file => basename(file).replace(FILE_TYPE, '').replace(/\.(json|mp4)$/i, '');
+// Plans from before stand-in/ (demos/x.json, with videos in recordings/) still work as they did.
+const oldLayout = planPath => basename(dirname(planPath)) === 'demos';
+// Videos made from a plan go beside it in its demo folder; for an old plan, in recordings/ next to demos/;
+// and for any other plan (a sample, or one written somewhere else), in a demo folder of its own.
+// stand-in/<demo>/<demo>-plan.json: the folder and the file both have the demo's name (other folders
+// can be called stand-in too, such as Stand-in's own repository).
+const inHome = planPath => /-plan\.json$/i.test(planPath) && basename(dirname(planPath)) === demoName(planPath) &&
+  basename(dirname(dirname(planPath))).toLowerCase() === HOME;
+function videoFolder(planPath) {
+  if (oldLayout(planPath)) return resolve(dirname(planPath), '..', 'recordings');
+  return inHome(planPath) ? dirname(planPath) : resolve(HOME, demoName(planPath));
+}
+// Browser sign-ins used to be kept in .sessions/ beside demos/; move them into stand-in/ once.
+async function moveOldSessions() {
+  const old = resolve('.sessions'), now = resolve(HOME, '.sessions');
+  if (!existsSync(old) || existsSync(now)) return;
+  try {
+    await mkdir(resolve(HOME), {recursive: true});
+    await rename(old, now);
+    log(`Moved your browser sign-ins from ${old} to ${now}.`);
+  } catch (error) { log(`Couldn't move ${old} into ${HOME}/ (${error.message}); signing in again may be needed.`); }
+}
+// A plan's browser profile that was in .sessions/ before it moved into stand-in/.
+function movedProfile(profileDir) {
+  if (!profileDir || existsSync(profileDir)) return profileDir;
+  const parts = profileDir.split(sep), at = parts.lastIndexOf('.sessions');
+  if (at < 0) return profileDir;
+  const moved = [...parts.slice(0, at), HOME, ...parts.slice(at)].join(sep);
+  return existsSync(moved) ? moved : profileDir;
+}
+
 // ------------------------------------------------------------------------------------------
 // Chrome records AV1, which QuickTime on Intel Macs, older Windows players and many editors can't play.
 // Re-encode to H.264 with Chrome's own WebCodecs encoder (hardware where available) and the mediabunny
@@ -2512,18 +2552,20 @@ async function frameChain(frame) {
 // plan's steps up with it: captions appear before the step they come before, wait steps set how long the
 // screen stays still there, and leadInMs and tailMs hold the first and last frames.
 // ------------------------------------------------------------------------------------------
-const timelinePath = video => video.replace(/\.mp4$/i, '') + '.timeline.json';
+// Beside the plan, named after the demo; in the old layout, beside the video.
+const timelinePath = (planPath, video) => oldLayout(planPath) ? video.replace(/\.mp4$/i, '') + '.timeline.json'
+  : join(dirname(planPath), `${demoName(planPath)}-timeline.json`);
 // A moment in the recording, moved to where it is once the stretches in `cuts` are taken out.
 const afterCuts = (t, cuts) => t - cuts.reduce((sum, [from, to]) => sum + Math.max(0, Math.min(t, to) - from), 0);
 // Each moment is [seconds into the video, action, target], one per line, so it doesn't read like a plan.
 async function saveTimeline(planPath, videoPath, timeline, cuts = []) {
-  const file = timelinePath(videoPath);
+  const file = timelinePath(planPath, videoPath);
   const plan = relative(dirname(file), planPath).split('\\').join('/');
   const moments = timeline.filter(step => !UNTIMED.has(step.action)).map(step => [
     step.at == null ? null : Math.round(afterCuts(step.at, cuts) * 1000) / 1000, step.action, ...(step.target ? [step.target] : [])]);
   const text = '{\n' +
     `"DO NOT EDIT": ${JSON.stringify(`Stand-in uses this file to polish the video. Put captions and pauses in the replay plan instead: ${plan}`)},\n` +
-    `"plan": ${JSON.stringify(plan)},\n"video": ${JSON.stringify(basename(videoPath))},\n"moments": [\n` +
+    `"plan": ${JSON.stringify(plan)},\n"video": ${JSON.stringify(relative(dirname(file), videoPath).split('\\').join('/'))},\n"moments": [\n` +
     moments.map(m => JSON.stringify(m)).join(',\n') + '\n]}\n';
   await writeFile(file, text);
   return file;
@@ -2548,8 +2590,10 @@ function readTimeline(data) {
   } else edited = true;
   return {steps, edited};
 }
-// The timeline kept when the plan was recorded: beside its video, in recordings/ next to demos/.
+// The timeline kept when the plan was recorded: beside it, or (old layout) beside its video in recordings/.
 async function findTimeline(planPath) {
+  const beside = join(dirname(planPath), `${demoName(planPath)}-timeline.json`);
+  if (!oldLayout(planPath) && existsSync(beside)) return beside;
   const base = basename(planPath, '.json');
   const folders = [...new Set([resolve(dirname(planPath), '..', 'recordings'), resolve('recordings'), dirname(planPath)])];
   for (const folder of folders) {
@@ -2939,7 +2983,7 @@ async function polishMain(planArg, options) {
       : `Couldn't read the replay plan ${shown(planPath)}: ${error.message}`);
   }
   // The timeline saved beside a video was chosen: polish that video with the plan it names.
-  if (raw && typeof raw.plan === 'string' && raw.url === undefined && planPath.endsWith('.timeline.json')) {
+  if (raw && typeof raw.plan === 'string' && raw.url === undefined && /[.-]timeline\.json$/i.test(planPath)) {
     planPath = resolve(dirname(planPath), raw.plan);
     try { raw = JSON.parse(await readFile(planPath, 'utf8')); } catch (error) {
       throw new UserError(error.code === 'ENOENT' ? `The replay plan for this recording is missing: ${planPath}.`
@@ -2965,8 +3009,9 @@ async function polishMain(planArg, options) {
     if (!/\.mp4$/i.test(outFile)) throw new UserError('Video output must end in .mp4.');
     if (existsSync(outFile)) throw new UserError(`Video already exists: ${outFile}. Choose a new output path.`);
   } else {
-    const name = freeName(`${basename(videoFile, '.mp4')}-polished`, n => join(dirname(videoFile), `${n}.mp4`));
-    outFile = join(dirname(videoFile), `${name}.mp4`);
+    const folder = videoFolder(planPath);
+    const name = freeName(`${oldLayout(planPath) ? basename(videoFile, '.mp4') : demoName(planPath)}-polished`, n => join(folder, `${n}.mp4`));
+    outFile = join(folder, `${name}.mp4`);
   }
   const recorded = readTimeline(timeline);
   if (recorded.edited)
@@ -3002,7 +3047,7 @@ async function quickMain() {
   stand-in polish <plan.json>                 Add the plan's captions and pauses to the video you recorded
 
 Options:
-  --output VIDEO.mp4     Where to save the video (default: recordings/<site>-<date>-<time>.mp4)
+  --output VIDEO.mp4     Where to save the video (default: stand-in/<site>-<date>-<time>/…-recording.mp4)
   --av1                  Keep Chrome's original AV1 video instead of converting it to H.264
   --confirm-signed-in    Replay without asking first (the plan can act as you on signed-in sites)
   --chrome PATH          Use this Chrome (version ${MIN_CHROME} or newer)
@@ -3021,6 +3066,7 @@ Press Shift twice, quickly, in the page to start and stop recording, or press En
         : `Stand-in can't use the folder for your videos, ${folder}: ${error.message}`);
     }
   }
+  await moveOldSessions();
   if (positionals[0] === 'polish') {
     if (positionals.length !== 2) throw new UserError('Use stand-in polish <plan.json>.');
     return polishMain(positionals[1], options);
@@ -3055,13 +3101,15 @@ Press Shift twice, quickly, in the page to start and stop recording, or press En
     if (plan.steps.some(s => [s.text, s.value, s.label].some(v => typeof v === 'string' && v.startsWith('SET-ME:'))))
       throw new UserError('The plan contains uncaptured password input. Review it and replace SET-ME before replay.');
     await confirmSignedInReplay(plan, await readFile(planPath, 'utf8'), options['confirm-signed-in'], planPath);
+    plan.profileDir = movedProfile(plan.profileDir);
     if (plan.profileDir && !existsSync(plan.profileDir))
       throw new UserError(`The browser session ${plan.profileDir} is missing; record a new demo or update the plan.`);
     if (options.output) videoPath = resolve(options.output);
     else {
-      const name = freeName(`${basename(planPath, '.json')}-replay`,
-        n => resolve('recordings', `${n}.mp4`), n => resolve('recordings', `${n}-incomplete.mp4`));
-      videoPath = resolve('recordings', `${name}.mp4`);
+      const folder = videoFolder(planPath);
+      const name = freeName(`${oldLayout(planPath) ? basename(planPath, '.json') : demoName(planPath)}-replay`,
+        n => join(folder, `${n}.mp4`), n => join(folder, `${n}-incomplete.mp4`));
+      videoPath = join(folder, `${name}.mp4`);
     }
   } else {
     let url;
@@ -3073,11 +3121,10 @@ Press Shift twice, quickly, in the page to start and stop recording, or press En
       throw new UserError('Enter an http or https website address without a user name or password in it.');
     if (typed !== positionals[0] && !url.hostname.includes('.') && url.hostname !== 'localhost')
       throw new UserError(`"${positionals[0]}" isn't a complete website address. Enter one such as example.com.`);
-    const name = freeName(`${siteName(url)}-${localStamp()}`,
-      n => resolve('demos', `${n}.json`), n => resolve('recordings', `${n}.mp4`));
-    planPath = resolve('demos', `${name}.json`);
-    videoPath = resolve(options.output ?? join('recordings', `${name}.mp4`));
-    plan = normalisePlan({url: url.href, profileDir: resolve('.sessions', 'stand-in')});
+    const name = freeName(`${siteName(url)}-${localStamp()}`, n => resolve(HOME, n));
+    planPath = resolve(HOME, name, `${name}-plan.json`);
+    videoPath = resolve(options.output ?? join(HOME, name, `${name}-recording.mp4`));
+    plan = normalisePlan({url: url.href, profileDir: resolve(HOME, '.sessions', 'stand-in')});
   }
   if (!/\.mp4$/i.test(videoPath)) throw new UserError('Video output must end in .mp4.');
   if (!options.rehearse && existsSync(videoPath)) throw new UserError(`Video already exists: ${videoPath}. Choose a new output path.`);

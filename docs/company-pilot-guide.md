@@ -14,9 +14,9 @@ video.
 - **No lost takes.** The video is saved while you record. If Chrome closes or crashes early, you still
   get everything up to that moment.
 - **A record of your steps, so you can make the video again.** Stand-in also saves a list of the
-  clicks and typing in your demo (in the **demos** folder). Later, it can repeat those steps and record a
+  clicks and typing in your demo, next to the video in its folder. Later, it can repeat those steps and record a
   fresh video, for example after the website changes, or with captions added. See
-  [Make the video again](#optional-make-the-video-again).
+  [Add captions, or make the video again](#optional-add-captions-or-make-the-video-again).
 
 ## Set up once
 
@@ -45,9 +45,10 @@ Shift on its own doesn't type anything, so it won't get in the way of your demo.
 twice does nothing, click in the Stand-in terminal in VS Code and press **Enter** instead:
 once to start, once to stop. (To see the terminal, choose **View > Terminal**.)
 
-Stand-in doesn't ask where to save. Videos go into the folder open in VS Code or, if none is, into
-**Movies/Stand-in** in your home folder (**Videos/Stand-in** on Windows). **Show in Folder** in the
-"Your video is ready" message takes you there.
+Stand-in doesn't ask where to save. Everything goes in a **stand-in** folder, in the folder open in
+VS Code or, if none is, in **Movies** (**Videos** on Windows). Each demo has a folder of its own there,
+named after the site and the time, holding its video, its plan (`…-plan.json`) and any polished or
+replayed videos. **Show in Folder** in the "Your video is ready" message takes you there.
 
 ## What to expect
 
@@ -64,9 +65,9 @@ Stand-in doesn't ask where to save. Videos go into the folder open in VS Code or
 - The video shows everything that was visible in the tab. Stand-in doesn't hide account details or
   other sensitive information, so watch it first and use video editing software to remove anything
   that shouldn't be shared.
-- The replay plan in **demos** can contain website addresses and text you typed (password fields are
+- The replay plan can contain website addresses and text you typed (password fields are
   left out).
-- The hidden **.sessions** folder holds your sign-in cookies. Keep it private.
+- The hidden **stand-in/.sessions** folder holds your sign-in cookies. Keep it private.
 - Check your company's rules before storing or sharing videos, plans or session data.
 
 ## Optional: add captions, or make the video again

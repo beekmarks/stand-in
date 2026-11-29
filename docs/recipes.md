@@ -56,8 +56,9 @@ and press **Enter** to start (Chrome comes to the front), then click back in the
 
 Choose **Show in Folder** in the "Your video is ready" message. Or open **View > Terminal** in VS Code and
 look for the paths after **Replay plan** and **Your video is ready**.
-They're normally in the **recordings** and **demos** folders inside the workspace folder or the folder
-you chose. If the terminal reports an error, don't assume both files were saved: a video may have been
+They're in the **stand-in** folder, in the workspace folder or the folder you chose (or **Movies**
+when no folder was open), in a folder for the demo named after the site and when you recorded it.
+Demos recorded before the **stand-in** folder existed are in **recordings** and **demos**. If the terminal reports an error, don't assume both files were saved: a video may have been
 saved even if the plan could not be saved.
 
 If the tab or Chrome was closed, or you pressed Ctrl+C, before stopping, the video up to that moment is
@@ -74,10 +75,10 @@ exactly.
 
 ## Polish says there is no recording to polish
 
-Polish needs the video the plan came from and the `.timeline.json` file saved beside it in
-**recordings**. Plans written by hand, recorded by an earlier version of Stand-in, or whose video was
-moved or renamed, can't be polished; replay them instead. If you moved both files, keep them together
-and keep their names matching the plan's (`x.json`, `x.mp4`, `x.timeline.json`).
+Polish needs the video the plan came from and the demo's `-timeline.json` file, both in the demo's
+folder. Plans written by hand, recorded by an earlier version of Stand-in, or whose video was moved or
+renamed, can't be polished; replay them instead. If you move a demo, move its whole folder and keep the
+file names as they are.
 
 ## The video won't play
 
@@ -126,5 +127,5 @@ quickly whether the site works with Stand-in at all.
 ## I recorded sensitive information
 
 Stand-in has no automatic redaction. Review the entire MP4 and use video editing software to remove
-anything you don't want to share. Review the JSON plan too, and keep the `.sessions` folder private:
+anything you don't want to share. Review the JSON plan too, and keep the **stand-in/.sessions** folder private:
 it can contain sign-in cookies. These files are not automatically excluded from every repository.

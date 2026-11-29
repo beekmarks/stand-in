@@ -1,6 +1,7 @@
 # Replay plan format
 
-Stand-in writes a JSON plan in the `demos` folder for each video in `recordings`. Edit it, then
+Stand-in writes a JSON plan for each video it records, beside the video in the demo's folder
+(`stand-in/<demo>/<demo>-plan.json`; older demos have theirs in `demos/`). Edit it, then
 **polish** the video you recorded (`stand-in polish <plan>`, or **Stand-in: Polish Video**) or
 **replay** the plan in the browser (`stand-in replay <plan>`). Both make a new video; neither modifies
 the original. A generated plan looks like:
@@ -26,7 +27,7 @@ audio for replay. `--output` chooses a new video path.
 
 ## Polish
 
-Polish works on the video you recorded, using the `.timeline.json` file saved beside it, which says
+Polish works on the video you recorded, using the demo's `-timeline.json` file, which says
 when each recorded step happened. It doesn't open the site. From the plan it uses:
 
 - `caption` steps: shown just after the step before them, and gone a moment after the action they
@@ -39,8 +40,8 @@ when each recorded step happened. It doesn't open the site. From the plan it use
 Steps are matched to the recording in order, by action and target; a step whose target you edited
 still matches. Steps you added (other than captions and waits), highlights, and the settings `pace`,
 `pauseAfter`, `cursor`, `cursorColor`, `cursorSize`, `clickEffect`, `accent` and `zoom` only apply to
-replay. A video with sound gets captions only. The result is `<video>-polished.mp4` beside the
-original.
+replay. A video with sound gets captions only. The result is `<demo>-polished.mp4` in the demo's
+folder.
 
 ## Settings
 

@@ -5,7 +5,7 @@ import {existsSync} from 'node:fs';
 import {once} from 'node:events';
 import {mkdtemp, mkdir, readFile, readdir, realpath, rm, symlink, writeFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
-import {join, resolve} from 'node:path';
+import {dirname, join, resolve} from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {chromium} from 'playwright-core';
 import {findChrome, keepInOneTab, liveCapture, liveRecording, oneTabInit, requireSupportedNode, StepBuilder} from '../record.mjs';
@@ -415,6 +415,14 @@ test('only a quick double Shift starts recording, not typing or Shift-clicking',
 // Runs the CLI against a page from `html`, in headless Chrome it can reach, until it is ready to record.
 // With `elsewhere`, the CLI starts in another folder and is told where to save, the way the VS Code extension
 // starts it when no folder is open.
+// The demo a recording made: stand-in/<name>/ and the files in it.
+async function demoIn(cwd) {
+  const [name] = (await readdir(join(cwd, 'stand-in'))).filter(n => !n.startsWith('.'));
+  const folder = join(cwd, 'stand-in', name);
+  return {name, folder, plan: join(folder, `${name}-plan.json`), video: join(folder, `${name}-recording.mp4`),
+    timeline: join(folder, `${name}-timeline.json`)};
+}
+
 async function liveCli(name, html, extraArgs = [], {elsewhere = false} = {}) {
   const server = createServer((_req, res) => { res.setHeader('Content-Type', 'text/html'); res.end(html); });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -466,12 +474,14 @@ test('the one-command CLI saves both files', {skip: process.platform === 'win32'
     const [code] = await run.exited;
     const output = run.output;
     assert.equal(code, 0, output);
-    const [videoName] = await readdir(join(cwd, 'recordings'));
-    const [planName] = await readdir(join(cwd, 'demos'));
-    // Readable local-time names, the same for the video and the plan.
-    assert.match(videoName, /^127\.0\.0\.1-\d{4}-\d\d-\d\d-\d\d-\d\d\.mp4$/);
-    assert.equal(planName, videoName.replace(/\.mp4$/, '.json'));
-    const videoBytes = await readFile(join(cwd, 'recordings', videoName));
+    // Everything in stand-in/, in a folder for the demo named after the site and the local time; each
+    // file is that name and what it is.
+    const demo = await demoIn(cwd);
+    assert.match(demo.name, /^127\.0\.0\.1-\d{4}-\d\d-\d\d-\d\d-\d\d$/);
+    assert.deepEqual((await readdir(demo.folder)).sort(),
+      [`${demo.name}-plan.json`, `${demo.name}-recording.mp4`, `${demo.name}-timeline.json`]);
+    assert.deepEqual((await readdir(join(cwd, 'stand-in'))).sort(), ['.sessions', demo.name]);
+    const videoBytes = await readFile(demo.video);
     assert.ok(videoBytes.length > 1000);
     // Converted to H.264 so QuickTime on Intel Macs and other older players can open it.
     assert.ok(videoBytes.includes('avcC') && !videoBytes.includes('av1C'), 'The video was not converted to H.264');
@@ -479,10 +489,12 @@ test('the one-command CLI saves both files', {skip: process.platform === 'win32'
     assert.ok(videoBytes[videoBytes.indexOf('avcC') + 7] >= 31, 'H.264 level too low for 60 fps');
     // Where everything went, in full, so it can be found from anywhere.
     const real = await realpath(cwd);
-    assert.ok(output.includes(`The video will be saved in ${join(real, 'recordings')}`), output);
-    assert.ok(output.includes(`Your video is ready: ${join(real, 'recordings', videoName)}`), output);
-    assert.ok(output.includes(`Replay plan: ${join(real, 'demos', planName)}`), output);
-    const plan = JSON.parse(await readFile(join(cwd, 'demos', planName), 'utf8'));
+    const there = join(real, 'stand-in', demo.name);
+    assert.ok(output.includes(`The video will be saved in ${there}`), output);
+    assert.ok(output.includes(`Your video is ready: ${join(there, `${demo.name}-recording.mp4`)}`), output);
+    assert.ok(output.includes(`Replay plan: ${join(there, `${demo.name}-plan.json`)}`), output);
+    const plan = JSON.parse(await readFile(demo.plan, 'utf8'));
+    assert.equal(plan.profileDir, '../.sessions/stand-in');
     assert.equal(plan.url, url);
     assert.ok(plan.steps.some(s => s.action === 'click' && s.target?.name === 'Click me'));
   } finally { await run.close(); }
@@ -505,8 +517,7 @@ test('a link that opens a new tab is recorded and replayed in the same tab', {sk
     await doubleShift(page);
     const [code] = await run.exited;
     assert.equal(code, 0, run.output);
-    const [planName] = await readdir(join(cwd, 'demos'));
-    const planPath = join(cwd, 'demos', planName);
+    const {plan: planPath} = await demoIn(cwd);
     const plan = JSON.parse(await readFile(planPath, 'utf8'));
     assert.ok(plan.steps.some(s => s.action === 'click' && s.target?.name === 'Read more'));
     assert.ok(plan.steps.some(s => s.action === 'type' && s.text === 'hello'));
@@ -562,8 +573,7 @@ test('links in menus that open on hover or click are recorded and replayed', {sk
     await doubleShift(page);
     const [code] = await run.exited;
     assert.equal(code, 0, run.output);
-    const [planName] = await readdir(join(cwd, 'demos'));
-    const planPath = join(cwd, 'demos', planName);
+    const {plan: planPath} = await demoIn(cwd);
     const plan = JSON.parse(await readFile(planPath, 'utf8'));
     const kinds = plan.steps.filter(s => s.action !== 'wait').map(s => `${s.action} ${s.target?.name}`);
     assert.deepEqual(kinds, ['hover Planning', 'click Financial Advisors']);
@@ -639,8 +649,7 @@ test('recording works on a page that removes every listener while loading', {ski
     await doubleShift(page);
     const [code] = await run.exited;
     assert.equal(code, 0, run.output);
-    const [planName] = await readdir(join(cwd, 'demos'));
-    const plan = JSON.parse(await readFile(join(cwd, 'demos', planName), 'utf8'));
+    const plan = JSON.parse(await readFile((await demoIn(cwd)).plan, 'utf8'));
     assert.ok(plan.steps.some(s => s.action === 'click' && s.target?.name === 'Click me'), JSON.stringify(plan.steps));
   } finally { await run.close(); }
 });
@@ -659,8 +668,7 @@ test('recording and replay work on a site that switches off eval', {skip: proces
     const [code] = await run.exited;
     assert.equal(code, 0, run.output);
     assert.doesNotMatch(run.output, /eval is disabled/);
-    const [planName] = await readdir(join(cwd, 'demos'));
-    const child = spawn(process.execPath, [join(root, 'tools/recorder/record.mjs'), 'replay', join(cwd, 'demos', planName),
+    const child = spawn(process.execPath, [join(root, 'tools/recorder/record.mjs'), 'replay', (await demoIn(cwd)).plan,
       '--headless', '--rehearse'], {cwd, stdio: ['ignore', 'pipe', 'pipe']});
     let output = '';
     child.stderr.on('data', data => { output += data; });
@@ -682,10 +690,9 @@ test('Ctrl+C while recording saves the video and plan instead of losing them', {
     assert.equal(code, 0, run.output);
     assert.match(run.output, /Stopped with Ctrl\+C\. Saving what was recorded/);
     assert.match(run.output, /Your video is ready/);
-    const [videoName] = await readdir(join(run.cwd, 'recordings'));
-    assert.ok((await readFile(join(run.cwd, 'recordings', videoName))).includes('avcC'));
-    const [planName] = await readdir(join(run.cwd, 'demos'));
-    const plan = JSON.parse(await readFile(join(run.cwd, 'demos', planName), 'utf8'));
+    const demo = await demoIn(run.cwd);
+    assert.ok((await readFile(demo.video)).includes('avcC'));
+    const plan = JSON.parse(await readFile(demo.plan, 'utf8'));
     assert.ok(plan.steps.some(s => s.target?.name === 'Click me'));
   } finally { await run.close(); }
 });
@@ -702,8 +709,7 @@ test('quitting Chrome while recording keeps the video', {skip: process.platform 
     assert.equal(code, 0, run.output);
     assert.match(run.output, /(tab|Chrome) was closed\. Saving what was recorded/);
     assert.match(run.output, /Your video is ready/);
-    const [videoName] = await readdir(join(run.cwd, 'recordings'));
-    assert.ok((await readFile(join(run.cwd, 'recordings', videoName))).includes('avcC'));
+    assert.ok((await readFile((await demoIn(run.cwd)).video)).includes('avcC'));
   } finally { await run.close(); }
 });
 
@@ -1845,12 +1851,11 @@ test('polish adds captions and sets pauses in the recorded video, without visiti
     const [code] = await run.exited;
     assert.equal(code, 0, run.output);
   } finally { await run.close(); }
-  const names = await readdir(join(cwd, 'recordings'));
-  const video = names.find(n => /\d\.mp4$/.test(n)), timelineName = names.find(n => n.endsWith('.timeline.json'));
-  assert.ok(video && timelineName, names.join(', '));
-  const timelineText = await readFile(join(cwd, 'recordings', timelineName), 'utf8');
+  const demo = await demoIn(cwd);
+  const timelineText = await readFile(demo.timeline, 'utf8');
   // Compact, one moment per line, and says not to edit it.
-  assert.match(timelineText, /^\{\n"DO NOT EDIT": "Stand-in uses this file to polish the video\. Put captions and pauses in the replay plan instead: \.\.\/demos\//);
+  assert.match(timelineText, new RegExp(`^\\{\\n"DO NOT EDIT": "Stand-in uses this file to polish the video\\. Put captions and pauses in the replay plan instead: ${demo.name.replace(/\./g, '\\.')}-plan\\.json"`));
+  assert.match(timelineText, new RegExp(`\\n"video": "${demo.name.replace(/\./g, '\\.')}-recording\\.mp4"`));
   assert.match(timelineText, /\n\[\d+(\.\d+)?,"click",\{"role":"button","name":"One"\}\],?\n/);
   const {readTimeline} = await import('../record.mjs');
   const timeline = readTimeline(JSON.parse(timelineText));
@@ -1859,7 +1864,7 @@ test('polish adds captions and sets pauses in the recorded video, without visiti
   // The pause between the clicks was shortened in the video (to 3 s), and the timeline knows it.
   assert.ok(one.at > 0.3 && one.at < 3, JSON.stringify(timeline.steps));
   assert.ok(two.at - one.at > 2.5 && two.at - one.at < 4.5, JSON.stringify(timeline.steps));
-  const planFile = join(cwd, 'demos', video.replace(/\.mp4$/, '.json'));
+  const planFile = demo.plan;
   const plan = JSON.parse(await readFile(planFile, 'utf8'));
   const i = plan.steps.findIndex(s => s.action === 'click' && s.target?.name === 'Two');
   assert.equal(plan.steps[i - 1].action, 'wait');
@@ -1876,17 +1881,17 @@ test('polish adds captions and sets pauses in the recorded video, without visiti
   assert.match(polished.stderr, /Your polished video is ready: .*-polished\.mp4 \(0:\d\d\)/);
   assert.match(polished.stderr, /only happen when you replay: highlight/);
   assert.match(polished.stderr, /leaves these to replay: pace/);
-  const out = join(cwd, 'recordings', video.replace(/\.mp4$/, '-polished.mp4'));
+  const out = join(demo.folder, `${demo.name}-polished.mp4`);
   // Choosing the timeline instead of the plan polishes with the plan it names, and a caption put in the
   // timeline by mistake gets a warning.
   const edited = JSON.parse(timelineText);
   edited.moments.splice(1, 0, {action: 'caption', text: 'Oops'});
-  await writeFile(join(cwd, 'recordings', timelineName), JSON.stringify(edited, null, 2));
-  const again = spawnSync(process.execPath, [join(root, 'tools/recorder/record.mjs'), 'polish', join(cwd, 'recordings', timelineName), '--chrome', chrome],
+  await writeFile(demo.timeline, JSON.stringify(edited, null, 2));
+  const again = spawnSync(process.execPath, [join(root, 'tools/recorder/record.mjs'), 'polish', demo.timeline, '--chrome', chrome],
     {cwd, encoding: 'utf8', timeout: 90000});
   assert.equal(again.status, 0, again.stderr);
   assert.match(again.stderr, /-polished-2\.mp4/);
-  assert.match(again.stderr, /was changed, and polish ignores what was added to it\. Put captions and pauses in the plan: .*demos/);
+  assert.match(again.stderr, /was changed, and polish ignores what was added to it\. Put captions and pauses in the plan: .*-plan\.json/);
   const bytes = await readFile(out);
   const server = createServer((req, res) => {
     if (req.url === '/v.mp4') { res.setHeader('Content-Type', 'video/mp4'); res.end(bytes); }
@@ -1972,4 +1977,48 @@ test('a caption goes once the action after it is done, unless it is told to stay
     {action: 'caption', text: 'At the end'},           // 13: nothing after it
   ];
   assert.deepEqual([...captionEnds(steps)], [[0, 2], [3, 6], [8, null], [10, null], [13, null]]);
+});
+
+test('replays go beside their plan in stand-in/, and sign-ins and plans from the old folders keep working', {timeout: 90000}, async () => {
+  const cwd = join(dir, 'layout');
+  await mkdir(join(cwd, '.sessions', 'stand-in'), {recursive: true});
+  await writeFile(join(cwd, '.sessions', 'approved-plans.json'), '{}\n');
+  const page = pathToFileURL(join(dir, 'layout-page.html')).href;
+  await writeFile(join(dir, 'layout-page.html'), '<button onclick="this.textContent=\'Done\'">Go</button>');
+  const steps = [{action: 'click', target: {role: 'button', name: 'Go'}}];
+  // A plan from before stand-in/: demos/old.json, signed in with .sessions/ beside demos/.
+  await mkdir(join(cwd, 'demos'), {recursive: true});
+  await writeFile(join(cwd, 'demos', 'old.json'), JSON.stringify({url: page, profileDir: '../.sessions/stand-in', steps}));
+  // One in the new layout.
+  const folder = join(cwd, 'stand-in', 'example.com-2026-11-29-06-30');
+  await mkdir(folder, {recursive: true});
+  const plan = join(folder, 'example.com-2026-11-29-06-30-plan.json');
+  await writeFile(plan, JSON.stringify({url: page, viewport: {width: 640, height: 360}, profileDir: '../.sessions/stand-in', steps}));
+  const chrome = await findChrome(process.env.CHROME_PATH);
+  const replay = (file, ...more) => spawnSync(process.execPath, [join(root, 'tools/recorder/record.mjs'), 'replay', file,
+    '--headless', '--confirm-signed-in', '--chrome', chrome, ...more], {cwd, encoding: 'utf8', timeout: 80000});
+  const made = replay(plan);
+  assert.equal(made.status, 0, made.stderr);
+  // The sign-ins moved into stand-in/, once.
+  assert.match(made.stderr, /Moved your browser sign-ins from .*\.sessions to .*stand-in.\.sessions/);
+  assert.equal(existsSync(join(cwd, '.sessions')), false);
+  assert.ok(existsSync(join(cwd, 'stand-in', '.sessions', 'stand-in')));
+  assert.ok(existsSync(join(cwd, 'stand-in', '.sessions', 'approved-plans.json')));
+  assert.ok((await readFile(join(folder, 'example.com-2026-11-29-06-30-replay.mp4'))).includes('avcC'));
+  const again = replay(plan);
+  assert.equal(again.status, 0, again.stderr);
+  assert.doesNotMatch(again.stderr, /Moved your browser sign-ins/);
+  assert.ok(existsSync(join(folder, 'example.com-2026-11-29-06-30-replay-2.mp4')));
+  // The old plan finds its sign-ins in their new place.
+  const old = replay(join(cwd, 'demos', 'old.json'), '--rehearse');
+  assert.equal(old.status, 0, old.stderr);
+  // Any other plan gets a demo folder of its own, even in a folder that happens to be called stand-in
+  // (such as Stand-in's own repository, with its example).
+  const example = join(dir, 'repo', 'stand-in', 'examples', 'tour.json');
+  await mkdir(dirname(example), {recursive: true});
+  await writeFile(example, JSON.stringify({url: page, viewport: {width: 640, height: 360}, steps}));
+  const tour = spawnSync(process.execPath, [join(root, 'tools/recorder/record.mjs'), 'replay', example, '--headless', '--chrome', chrome],
+    {cwd, encoding: 'utf8', timeout: 80000});
+  assert.equal(tour.status, 0, tour.stderr);
+  assert.ok(existsSync(join(cwd, 'stand-in', 'tour', 'tour-replay.mp4')), tour.stderr);
 });

@@ -1,6 +1,6 @@
 ---
 name: stand-in
-description: Record website demos manually or from a plain-English description, and replay editable JSON plans.
+description: Record website demos manually or from a plain-English description, polish recorded videos with captions and pauses, and replay editable JSON plans.
 ---
 
 # Stand-in
@@ -26,7 +26,10 @@ are required. Do not write custom browser scripts or edit recorder internals whe
 
 ## Assistant-directed recording
 
-1. Turn the requested actions into a standalone plan at a new, non-colliding path under `demos/`. Use
+1. Turn the requested actions into a standalone plan in a new demo folder:
+   `stand-in/<site>-<YYYY-MM-DD-HH-MM>/<site>-<YYYY-MM-DD-HH-MM>-plan.json` (for example
+   `stand-in/fidelity.com-2026-11-29-06-30/fidelity.com-2026-11-29-06-30-plan.json`), adding `-2` to the
+   folder name if it is taken. Use
    `{"url": "<website URL>", "steps": [...]}`; see the plan reference and
    [schema](../../../tools/recorder/plan.schema.json). Do not require a site profile or a prior manual capture for a public
    site. Preserve existing plans and videos.
@@ -45,7 +48,7 @@ are required. Do not write custom browser scripts or edit recorder internals whe
    The command reports the output path. Use `--rehearse` only if requested or needed to resolve a failure;
    rehearsals perform the actions too. Do not repeat state-changing actions without approval.
 5. For a signed-in site, reuse a saved Stand-in session only if appropriate: set `profileDir` relative to
-   the plan (for example `../.sessions/stand-in` for a plan directly in `demos/`). If sign-in is needed,
+   the plan: `../.sessions/stand-in` for a plan in its demo folder in `stand-in/`. If sign-in is needed,
    the person must complete it using the manual recording workflow; never sign in or solve MFA for them.
    A session may expire or not be accepted by the site. Before **each** signed-in replay or rehearsal,
    explain the actions, get explicit approval, and only then pass `--confirm-signed-in`.
@@ -69,7 +72,11 @@ are required. Do not write custom browser scripts or edit recorder internals whe
    on. The video captures everything visible in the
    tab; plans and the saved browser session may also contain sensitive information. Advise review before
    sharing, and use of video editing software for cleanup.
-4. If asked to replay, review the plan with the person first. Use
+4. To add captions or change pauses in a recorded video, edit the plan (see "Changing an existing plan")
+   and run `node "<absolute recorder path>" polish <plan.json>`. Polish works on the video already
+   recorded, without opening the site, so it needs no approval and can't be stopped by the site. It saves
+   `<video>-polished.mp4` beside the original.
+5. If asked to replay, review the plan with the person first. Use
    `node "<absolute recorder path>" replay <plan.json>` to produce a new video; rehearse with
    `--rehearse` only if requested or needed. Before each replay or rehearsal using a saved session,
    get explicit approval and only then pass `--confirm-signed-in`. Plans may be edited with captions or
@@ -84,10 +91,18 @@ cleanup. Report network, site and replay failures rather than bypassing protecti
 ## Changing an existing plan
 
 People most often ask to change five things: the start, the timing, captions, the cursor and clicks,
-and the video's size. Do these by editing the plan in `demos/`, not by recording again. Read the whole
+and the video's size. Do these by editing the demo's plan (`stand-in/<demo>/<demo>-plan.json`; older
+demos have theirs in `demos/`), not by recording again. Read the whole
 plan first. Keep its existing steps, targets, `url` and `profileDir`, and change only what was asked.
-When the person names no plan, use the newest one in `demos/` and say which you chose. Replaying makes
-a new video and keeps the old one.
+When the person names no plan, use the newest demo folder in `stand-in/` and say which you chose. Never
+edit the demo's `-timeline.json` file; it is Stand-in's record of the video.
+
+Then make the new video by **polishing** when you can: `polish` applies `leadInMs`, `tailMs`, `wait`
+steps, captions and `captionSize` to the video the person recorded, which always works. **Replay**
+only when the change needs it: highlights, added steps, `pauseAfter`, `pace`, cursor and click settings,
+`viewport` or `zoom`, or when polish says there is no recording for the plan (plans written by hand or
+by an older Stand-in). Both make a new video and keep the old one. If a change needs replay, say so
+before running it.
 
 **1. The start and the end.** Top-level `leadInMs` is how long the first page shows before the first
 step (default 3000). `tailMs` is how long the video runs on after the last step (default 1500).
@@ -102,20 +117,25 @@ step (default 3000). `tailMs` is how long the video runs on after the last step 
   movement itself is fine.
 - To linger at one point, insert `{"action": "wait", "ms": 2000}` after that step. Recorded plans
   already have `wait` steps with a `note` where the person paused: change their `ms` to lengthen or
-  shorten those pauses; don't delete them unless asked.
+  shorten those pauses; don't delete them unless asked. Waits and the start and end are the timing
+  changes polish makes; `pauseAfter` and `pace` need a replay.
 
 **3. Captions and highlights.**
-- A caption is a step of its own: `{"action": "caption", "text": "Search for a fund"}`. It appears when
-  the replay reaches it and stays on screen, across page changes, until the next caption step.
-  `{"action": "caption", "text": null}` removes it, for example before the end.
+- A caption is a step of its own: `{"action": "caption", "text": "Search for a fund"}`. It appears just
+  after the step before it and goes once the action after it is done (pointing, scrolling, waits and
+  optional steps on the way, and waiting for an answer after it, count as part of that action). Polish
+  holds the video still for a moment if there isn't time to read it.
+- For one caption that should stay up across several actions, add `"until": "next caption"`; it then
+  stays, across page changes, until the next caption step, and `{"action": "caption", "text": null}`
+  removes it.
 - Put a caption just before the first step of the action it describes. If a `hover` step leads into a
   click (pointing at a menu, then clicking an item in it), put the caption before the `hover`. Don't
-  caption `wait` or `scroll` steps, or optional clicks that close pop-ups; the caption before them stays
-  up anyway. "A caption for each step" means one per meaningful action, not per line of JSON.
+  caption `wait` or `scroll` steps, or optional clicks that close pop-ups; the caption before them covers
+  them. "A caption for each step" means one per meaningful action, not per line of JSON.
 - Keep captions short, one line of a few words, in the person's language. Write the text from what the
   step does (its target's name), and ask if the purpose isn't clear.
 - Top-level `captionSize` (default 34, at 1080p) makes all captions bigger or smaller.
-- A highlight draws a box around something: `{"action": "highlight", "target": <target>, "ms": 1500}`
+- A highlight (replay only) draws a box around something: `{"action": "highlight", "target": <target>, "ms": 1500}`
   (default 1400 ms). Use the same kind of target as the plan's other steps; copy one if it already
   targets the thing.
 
@@ -128,12 +148,12 @@ the video size, and `zoom` (such as `1.25`) enlarges the page so small text is r
 page's layout. A narrower viewport or a larger zoom can turn a site's menu into a "hamburger" button
 and hide what a step clicks, so rehearse with approval, or warn the person, after changing them.
 
-Anything not covered here is in the plan reference. Before replaying, check that the plan still parses
+Anything not covered here is in the plan reference. Before polishing or replaying, check that the plan still parses
 as JSON (for example with `node -e "JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8'))" <plan>`).
 Tell the person what you changed, and where in the plan. Editing a plan that uses a saved session
 doesn't change the rule above: explain the actions, get approval, and only then pass
-`--confirm-signed-in`. After the replay, confirm from its output that every step ran, including each
-caption and highlight. Then ask the person to watch the video and judge whether it looks right; don't
+`--confirm-signed-in`. After a replay, confirm from its output that every step ran, including each
+caption and highlight. After a polish, pass on anything its output says it left to replay. Then ask the person to watch the video and judge whether it looks right; don't
 claim to have checked that yourself.
 
 ## When something doesn't work
