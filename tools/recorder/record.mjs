@@ -710,7 +710,10 @@ class StepBuilder {
   constructor() {
     this.steps = []; this.typing = null; this.lastT = 0; this.lastWheelT = 0; this.secrets = 0; this.lastSubmit = null;
     this.navT = 0;
+    // When each step happened (the time of the event that made it), for polishing the video afterwards.
+    this.times = new Map();
   }
+  timeOf(step) { return this.times.get(step); }
   // The recorded tab's main page changed URL at time t (full load or single-page-app route change).
   noteNavigation(t) { this.navT = t; }
   same(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
@@ -722,8 +725,9 @@ class StepBuilder {
   }
   flush() {
     if (!this.typing) return;
-    const {target, text, submit, secret, search} = this.typing;
+    const {target, text, submit, secret, search, t} = this.typing;
     const step = {action: 'type', target, text: secret ? 'SET-ME: password (not captured)' : text, clear: true};
+    if (t != null) this.times.set(step, t);
     if (search) (this.searchSteps ??= new WeakSet()).add(step);
     if (submit) step.submit = true;
     if (secret) this.secrets++;
@@ -759,6 +763,7 @@ class StepBuilder {
       this.steps.push({action: 'wait', ms: PLAN_PAUSE_MS,
         note: `captured: you paused ${(g / 1000).toFixed(1)}s here; shortened (raise ms to keep more)`});
     }
+    this.times.set(this.steps.at(-1), this.lastT);
   }
   // Chat boxes often fire one more input event right after Enter (the newline, or the box being cleared).
   // That is part of submitting, not new typing; recording it would ask the question a second time.
@@ -778,7 +783,7 @@ class StepBuilder {
     switch (ev.kind) {
       case 'input': {
         if (this.typing && !this.sameBox(ev, target)) this.flush();
-        if (!this.typing) this.typing = {target, text: ev.value, secret: ev.secret, search: ev.search, field: ev.field, frame: JSON.stringify(target?.frame ?? null)};
+        if (!this.typing) this.typing = {target, text: ev.value, secret: ev.secret, search: ev.search, field: ev.field, frame: JSON.stringify(target?.frame ?? null), t: ev.t};
         else this.typing.text = ev.value;
         break;
       }
@@ -835,6 +840,7 @@ class StepBuilder {
       }
     }
     for (const s of this.steps) if (s.action === 'scroll') s.by = Math.round(s.by);
+    for (const s of this.steps) if (!this.times.has(s)) this.times.set(s, ev.t);
     this.lastT = ev.t;
     return true;
   }
@@ -1544,6 +1550,11 @@ class Actor {
   // After anything that might navigate: let the new page settle and put the cursor back. A click that opens
   // a new page starts loading a moment later, so look for that first; otherwise the next step would act on
   // the old page while it's being replaced. `since`: when the step began.
+  // Takes the caption away; if the page is changing just then, settle() keeps it away on the new page.
+  async hideCaption() {
+    this.captionText = null;
+    await this.page.evaluate(() => window.__demoOverlay?.caption(null)).catch(() => {});
+  }
   async settle(since = Date.now()) {
     for (let i = 0; i < 6 && this.navStarted < since; i++) await sleep(100);
     if (this.navStarted >= since) {
@@ -1786,6 +1797,8 @@ async function makePlayable({chromium, chromePath, file, trim = false}) {
         return false;
       };
       let removed = 0;
+      // What was taken out, in the recording's own seconds, so moments in it can be found in the result.
+      const cuts = [];
       const copyVideo = async () => {
         let shown = 0, held = null, heldAt = 0, heldFirst = false, offset = 0;
         for await (const sample of new mb.VideoSampleSink(video).samples()) {
@@ -1797,7 +1810,7 @@ async function makePlayable({chromium, chromePath, file, trim = false}) {
           else {
             // The held frame stayed up from heldAt until now; keep at most LEAD or PAUSE seconds of that.
             const still = t - heldAt, keep = heldFirst ? LEAD : PAUSE;
-            if (still > keep) offset += still - keep;
+            if (still > keep) { offset += still - keep; cuts.push([heldAt + keep, t]); }
             held.setDuration(t - offset - held.timestamp);
             await videoOut.add(held);
             held.close();
@@ -1810,6 +1823,7 @@ async function makePlayable({chromium, chromePath, file, trim = false}) {
           const still = end - heldAt;
           held.setDuration(Math.max(1 / 60, Math.min(still, TAIL)));
           offset += Math.max(0, still - TAIL);
+          if (still > TAIL) cuts.push([heldAt + TAIL, end]);
           await videoOut.add(held);
           held.close();
         }
@@ -1823,14 +1837,14 @@ async function makePlayable({chromium, chromePath, file, trim = false}) {
       await Promise.all([copyVideo(), audioOut && copyAudio()]);
       await output.finalize();
       window.__standInProgress(1);
-      return {ok: true, duration: end, removed};
+      return {ok: true, duration: end, removed, cuts};
     }, {size, trim, pauseMs: PAUSE_MS});
     if (tty) process.stderr.write('\n');
     if (!result.ok || !written) return {ok: false, reason: result.error ?? 'the converted video was empty'};
     await output.close(); output = null;
     await input.close(); input = null;
     await rename(temporary, file);
-    return {ok: true, duration: result.duration, removed: result.removed};
+    return {ok: true, duration: result.duration, removed: result.removed, cuts: result.cuts};
   } catch (error) {
     if (tty) process.stderr.write('\n');
     return {ok: false, reason: stalled ? `converting it stopped making progress for ${STALL_MS / 1000} seconds` : explainError(error)};
@@ -1842,19 +1856,20 @@ async function makePlayable({chromium, chromePath, file, trim = false}) {
     if (output) { await output.close().catch(() => {}); await rm(temporary, {force: true}).catch(() => {}); }
   }
 }
-// Returns a note about the video's length for the final message.
+// Returns a note about the video's length for the final message, and the stretches taken out of it.
 async function finishVideo({chromium, chromePath, file, convert, trim}) {
-  if (!convert) return '';
+  if (!convert) return {note: '', cuts: []};
   const t0 = Date.now();
   const result = await makePlayable({chromium, chromePath, file, trim});
   if (!result.ok) {
     log(`Kept the original AV1 video (${result.reason}). It plays in Chrome, Edge, VLC and recent Macs;` +
       ' older players such as QuickTime on Intel Macs may not open it.');
-    return '';
+    return {note: '', cuts: []};
   }
   if (process.env.STAND_IN_DEBUG) log(`Converted to H.264 in ${((Date.now() - t0) / 1000).toFixed(1)} s.`);
-  return result.removed >= 1 ? ` (${clock(result.duration - result.removed)}; pauses shortened from ${clock(result.duration)})`
+  const note = result.removed >= 1 ? ` (${clock(result.duration - result.removed)}; pauses shortened from ${clock(result.duration)})`
     : ` (${clock(result.duration)})`;
+  return {note, cuts: result.cuts ?? []};
 }
 // ------------------------------------------------------------------------------------------
 // Recording straight to disk. Chrome writes the recording as a fragmented MP4 while it records, and
@@ -2294,9 +2309,9 @@ async function liveRecording({ctx, page, plan, videoPath, startRecording = recor
       if (!video.size) {
         throw new UserError(cutShort ? `${cutShort} It was too soon for any video to be saved.` : 'Chrome returned an empty recording.');
       }
-      if (capture) await capture.finish();
+      const captured = capture ? await capture.finish() : {};
       state = 'saved';
-      resolveDone({video: videoPath, cutShort});
+      resolveDone({video: videoPath, cutShort, timeline: captured?.timeline});
       return state;
     } catch (error) {
       state = 'failed';
@@ -2327,7 +2342,7 @@ async function liveRecording({ctx, page, plan, videoPath, startRecording = recor
         recording = await startRecording(page, {file: videoPath,
           frameRate: plan.fps, maxWidth: plan.viewport.width, maxHeight: plan.viewport.height, audio: !!plan.audio,
         });
-        capture?.arm(startUrl);
+        capture?.arm(startUrl, recording.startedAt);
       } catch (error) {
         state = 'ready';
         log(`Could not start recording: ${error.code === 'EEXIST' ? `${videoPath} already exists.` : error.message}`);
@@ -2391,7 +2406,7 @@ function terminalControl({page, toggle, interrupt}) {
 
 async function liveCapture({ctx, page, plan, planPath, profileDir}) {
   const builder = new StepBuilder();
-  let armed = false, startUrl, error, queue = Promise.resolve();
+  let armed = false, startUrl, videoStart, error, queue = Promise.resolve();
   await ctx.exposeBinding('__demoCaptureEvent', ({page: source, frame}, event) => {
     if (!armed || source !== page) return;
     queue = queue.then(async () => {
@@ -2407,7 +2422,8 @@ async function liveCapture({ctx, page, plan, planPath, profileDir}) {
   await ctx.addInitScript(captureInit);
   page.on('framenavigated', frame => { if (armed && frame === page.mainFrame()) builder.noteNavigation(Date.now()); });
   return {
-    arm(url) { startUrl = url; armed = true; },
+    // `startedAt`: when the video began (Date.now()), so each step's moment in the video can be kept.
+    arm(url, startedAt) { startUrl = url; videoStart = startedAt; armed = true; },
     disarm() { armed = false; },
     async finish() {
       // Actions still being worked out when the tab crashed may never finish: keep what's done.
@@ -2425,6 +2441,13 @@ async function liveCapture({ctx, page, plan, planPath, profileDir}) {
       // The video is what matters most: a missed action only means the plan may need a step added.
       if (error) log(`An action couldn't be captured, so the replay plan may be missing a step: ${shown(planPath)}. The video is fine.`);
       if (builder.secrets) log('Password input was not captured; replace SET-ME in the replay plan if needed.');
+      // When each step happened in the video, so it can be polished (captions, pauses) without visiting the site again.
+      if (videoStart == null) return {};
+      return {timeline: steps.map(step => {
+        const t = builder.timeOf(step);
+        return {action: step.action, ...(step.target ? {target: step.target} : {}),
+          at: t == null ? null : Math.max(0, (t - videoStart) / 1000)};
+      })};
     },
   };
 }
@@ -2483,6 +2506,488 @@ async function frameChain(frame) {
   return chain.length === 0 ? null : chain.length === 1 ? chain[0] : chain;
 }
 
+// ------------------------------------------------------------------------------------------
+// Polish: captions and timing added to the video you recorded, without visiting the site again.
+// Recording keeps a timeline (when each step happened in the video) beside the video. Polish lines the
+// plan's steps up with it: captions appear before the step they come before, wait steps set how long the
+// screen stays still there, and leadInMs and tailMs hold the first and last frames.
+// ------------------------------------------------------------------------------------------
+const timelinePath = video => video.replace(/\.mp4$/i, '') + '.timeline.json';
+// A moment in the recording, moved to where it is once the stretches in `cuts` are taken out.
+const afterCuts = (t, cuts) => t - cuts.reduce((sum, [from, to]) => sum + Math.max(0, Math.min(t, to) - from), 0);
+// Each moment is [seconds into the video, action, target], one per line, so it doesn't read like a plan.
+async function saveTimeline(planPath, videoPath, timeline, cuts = []) {
+  const file = timelinePath(videoPath);
+  const plan = relative(dirname(file), planPath).split('\\').join('/');
+  const moments = timeline.filter(step => !UNTIMED.has(step.action)).map(step => [
+    step.at == null ? null : Math.round(afterCuts(step.at, cuts) * 1000) / 1000, step.action, ...(step.target ? [step.target] : [])]);
+  const text = '{\n' +
+    `"DO NOT EDIT": ${JSON.stringify(`Stand-in uses this file to polish the video. Put captions and pauses in the replay plan instead: ${plan}`)},\n` +
+    `"plan": ${JSON.stringify(plan)},\n"video": ${JSON.stringify(basename(videoPath))},\n"moments": [\n` +
+    moments.map(m => JSON.stringify(m)).join(',\n') + '\n]}\n';
+  await writeFile(file, text);
+  return file;
+}
+// The recorded steps in a timeline, and whether someone changed it (put a caption in it, say).
+function readTimeline(data) {
+  const steps = [];
+  let edited = false;
+  if (Array.isArray(data?.moments)) {
+    for (const m of data.moments) {
+      if (Array.isArray(m) && (m[0] === null || typeof m[0] === 'number') && typeof m[1] === 'string' && m.length <= 3 &&
+        !UNTIMED.has(m[1]) && !(m.length === 3 && (typeof m[2] !== 'object' || m[2] === null)))
+        steps.push({at: m[0], action: m[1], ...(m.length === 3 ? {target: m[2]} : {})});
+      else edited = true;
+    }
+  } else if (Array.isArray(data?.steps)) {
+    // As saved by the first version of polish.
+    for (const step of data.steps) {
+      if (!step || typeof step !== 'object' || !('at' in step) || step.action === 'caption') edited = true;
+      else steps.push(step);
+    }
+  } else edited = true;
+  return {steps, edited};
+}
+// The timeline kept when the plan was recorded: beside its video, in recordings/ next to demos/.
+async function findTimeline(planPath) {
+  const base = basename(planPath, '.json');
+  const folders = [...new Set([resolve(dirname(planPath), '..', 'recordings'), resolve('recordings'), dirname(planPath)])];
+  for (const folder of folders) {
+    const file = join(folder, `${base}.timeline.json`);
+    if (existsSync(file)) return file;
+  }
+  // Recorded with --output: look for the timeline that names this plan.
+  for (const folder of folders) {
+    let names = [];
+    try { names = readdirSync(folder).filter(n => n.endsWith('.timeline.json')); } catch { continue; }
+    for (const name of names) {
+      try {
+        const data = JSON.parse(await readFile(join(folder, name), 'utf8'));
+        if (data?.plan && resolve(folder, data.plan) === planPath) return join(folder, name);
+      } catch {}
+    }
+  }
+  return null;
+}
+
+const UNTIMED = new Set(['caption', 'wait']);
+// A caption describes the action after it, and goes once that action is done. Getting there by pointing
+// (hover), scrolling, moving or an optional step (closing a pop-up) counts as part of the action, and so
+// does waiting for its result. Returns,
+// for each caption with text, the index of the last step it covers, or null when it stays until the next
+// caption: "until": "next caption", another caption first, or no action after it.
+function captionEnds(steps) {
+  const ends = new Map();
+  const LEADING = new Set(['hover', 'scroll', 'move', 'wait']), TRAILING = new Set(['waitFor', 'waitForStable']);
+  steps.forEach((step, i) => {
+    if (step?.action !== 'caption' || !step.text) return;
+    if (step.until === 'next caption') { ends.set(i, null); return; }
+    let k = i + 1;
+    while (k < steps.length && (LEADING.has(steps[k]?.action) || (steps[k]?.optional && steps[k]?.action !== 'caption'))) k++;
+    if (k >= steps.length || steps[k]?.action === 'caption') { ends.set(i, null); return; }
+    while (k + 1 < steps.length && TRAILING.has(steps[k + 1]?.action)) k++;
+    ends.set(i, k);
+  });
+  return ends;
+}
+// Pairs each step of the plan with the moment it happened in the video. Steps were usually only added
+// (captions, waits) or removed, so go through both in order; a step whose target was edited still matches
+// one recorded just there with the same action. Returns each step's time in seconds, or null.
+function matchTimeline(steps, recorded) {
+  const timed = recorded.filter(r => r.at != null && !UNTIMED.has(r.action));
+  const key = s => JSON.stringify([s.action, s.target ?? null]);
+  const times = [];
+  let j = 0, last = -Infinity;
+  for (const step of steps) {
+    if (UNTIMED.has(step.action)) { times.push(null); continue; }
+    let k = -1;
+    for (let i = j; i < Math.min(timed.length, j + 8) && k < 0; i++) if (key(timed[i]) === key(step)) k = i;
+    for (let i = j; i < Math.min(timed.length, j + 2) && k < 0; i++) if (timed[i].action === step.action) k = i;
+    if (k < 0 || timed[k].at < last) { times.push(null); continue; }
+    times.push(timed[k].at);
+    last = timed[k].at;
+    j = k + 1;
+  }
+  return times;
+}
+// What polish does with the plan: for every wait and caption, the moments of the recorded steps around it.
+function polishPlan(plan, recorded) {
+  const steps = plan.steps;
+  const times = matchTimeline(steps, recorded);
+  const before = i => { for (let k = i - 1; k >= 0; k--) if (times[k] != null) return times[k]; return null; };
+  const after = i => { for (let k = i + 1; k < steps.length; k++) if (times[k] != null) return times[k]; return null; };
+  const waits = [], captions = [], unmatched = {};
+  const ends = captionEnds(steps);
+  steps.forEach((step, i) => {
+    if (step.action === 'wait') waits.push({from: before(i), to: after(i), ms: Math.max(0, +step.ms || 0)});
+    else if (step.action === 'caption') {
+      const caption = {from: before(i), to: after(i), text: step.text ? String(step.text) : null};
+      // When it goes: a moment after the action it describes, or, when that is waiting for something
+      // (an answer to appear), just before the next step.
+      const k = ends.get(i);
+      if (k != null) caption.hide = {done: /^waitFor/.test(steps[k].action) ? null : (times[k] ?? before(k + 1)), next: after(k)};
+      captions.push(caption);
+    }
+    else if (times[i] == null) unmatched[step.action] = (unmatched[step.action] ?? 0) + 1;
+  });
+  const known = times.filter(t => t != null);
+  return {waits, captions, unmatched, matched: known.length, last: known.at(-1) ?? null};
+}
+
+async function polishVideo({chromium, chromePath, input: inFile, output: outFile, plan, work}) {
+  const bundle = createRequire(import.meta.url).resolve.paths('mediabunny')
+    .map(dir => join(dir, 'mediabunny', 'dist', 'bundles', 'mediabunny.min.mjs')).find(existsSync);
+  if (!bundle) throw new UserError('The mediabunny package is missing; reinstall Stand-in.');
+  const ORIGIN = 'https://stand-in.invalid';
+  const tty = process.stderr.isTTY;
+  const temporary = outFile.replace(/\.mp4$/i, '') + '.polishing.mp4';
+  let browser, input, output, written = 0, lastShown = 0, movedAt = Date.now(), stalled = false;
+  const progress = p => {
+    movedAt = Date.now();
+    if (tty) process.stderr.write(`\r[stand-in] Polishing the video… ${Math.floor(p * 100)}%`);
+    else if (!lastShown) { lastShown = 1; log('Polishing the video…'); }
+  };
+  const watchdog = setInterval(() => {
+    if (!browser || stalled || Date.now() - movedAt < STALL_MS) return;
+    stalled = true;
+    browser?.close().catch(() => {});
+  }, 1000);
+  try {
+    input = await open(inFile, 'r');
+    output = await open(temporary, 'w');
+    const size = (await input.stat()).size;
+    browser = await chromium.launch({executablePath: chromePath, headless: true,
+      handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false});
+    const page = await browser.newPage();
+    await page.route(ORIGIN + '/**', async route => {
+      const request = route.request(), url = new URL(request.url());
+      if (url.pathname === '/') return route.fulfill({contentType: 'text/html', body: '<!doctype html><title>Stand-in</title><link rel="icon" href="data:,">'});
+      if (url.pathname === '/mediabunny.mjs') return route.fulfill({contentType: 'text/javascript', body: await readFile(bundle)});
+      if (url.pathname === '/read') {
+        const start = +url.searchParams.get('start'), length = Math.max(0, Math.min(+url.searchParams.get('end'), size) - start);
+        const {buffer} = await input.read({buffer: Buffer.alloc(length), position: start, length});
+        return route.fulfill({contentType: 'application/octet-stream', body: buffer});
+      }
+      if (url.pathname === '/write') {
+        const data = request.postDataBuffer();
+        await output.write(data, 0, data.length, +url.searchParams.get('at'));
+        written += data.length;
+        movedAt = Date.now();
+        return route.fulfill({body: 'ok'});
+      }
+      return route.fulfill({status: 404});
+    });
+    await page.goto(ORIGIN + '/');
+    await page.exposeFunction('__standInProgress', progress);
+    const result = await page.evaluate(async ({size, work, leadIn, tail, captionSize}) => {
+      const mb = await import('/mediabunny.mjs');
+      const PIECE = 8 << 20;
+      const read = async (start, end) => {
+        const out = new Uint8Array(end - start);
+        for (let at = start; at < end; at += PIECE) {
+          const part = await fetch(`/read?start=${at}&end=${Math.min(end, at + PIECE)}`);
+          out.set(new Uint8Array(await part.arrayBuffer()), at - start);
+        }
+        return out;
+      };
+      const open = () => new mb.Input({source: new mb.CustomSource({getSize: () => size, read}), formats: mb.ALL_FORMATS});
+      const input = open();
+      const video = await input.getPrimaryVideoTrack(), audio = await input.getPrimaryAudioTrack();
+      if (!video) return {error: 'the video has no picture'};
+      const width = video.displayWidth, height = video.displayHeight, fps = 60;
+      const end = (await video.computeDuration()) || 1;
+      // Sound would fall out of step if the pictures were held longer, so then only captions are added.
+      const retime = !audio;
+
+      // 1. Where the screen stays still: each frame that shows something new starts a "run" that lasts
+      // until the next one. (Same test as when the recording was finished.)
+      const thumb = new OffscreenCanvas(192, 108).getContext('2d', {willReadFrequently: true});
+      let shownThumb = null;
+      const changed = sample => {
+        sample.draw(thumb, 0, 0, 192, 108);
+        const px = thumb.getImageData(0, 0, 192, 108).data;
+        let n = 0;
+        if (shownThumb) {
+          for (let i = 0; i < px.length && n < 3; i += 4)
+            if (Math.abs(px[i] - shownThumb[i]) > 32 || Math.abs(px[i + 1] - shownThumb[i + 1]) > 32 || Math.abs(px[i + 2] - shownThumb[i + 2]) > 32) n++;
+        }
+        if (!shownThumb || n >= 3) { shownThumb = px; return true; }
+        return false;
+      };
+      const starts = [];
+      {
+        const first = open();
+        for await (const sample of new mb.VideoSampleSink(await first.getPrimaryVideoTrack()).samples()) {
+          if (changed(sample)) starts.push(sample.timestamp);
+          window.__standInProgress(Math.min(0.3, sample.timestamp / end * 0.3));
+          sample.close();
+        }
+      }
+      if (!starts.length) return {error: 'the video has no frames'};
+      const runs = starts.map((s, i) => ({s, e: i + 1 < starts.length ? starts[i + 1] : end}));
+      for (const r of runs) r.n = r.e - r.s;
+      const STILL = 0.3;
+      const runAt = t => { let lo = 0, hi = runs.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (runs[m].s <= t) lo = m; else hi = m - 1; } return lo; };
+      const longestIn = (from, to, skipEnds) => {
+        let best = -1;
+        for (let i = 0; i < runs.length; i++) {
+          const r = runs[i];
+          if (r.s < (from ?? -1) || r.s >= (to ?? Infinity)) continue;
+          if (skipEnds && (i === 0 || i === runs.length - 1)) continue;
+          if (best < 0 || r.e - r.s > runs[best].e - runs[best].s) best = i;
+        }
+        return best;
+      };
+      // Holds `seconds` longer at the moment the screen is stillest between `from` and `to`, or else just
+      // before `to` (the next step).
+      const hold = (from, to, seconds) => {
+        let i = longestIn(from, to, false);
+        if (i < 0 || runs[i].e - runs[i].s < STILL) i = runAt(Math.max(0, (to ?? end) - 0.05));
+        runs[i].n += seconds;
+      };
+
+      // 2. The new timing.
+      if (retime) {
+        const set = (i, seconds) => { const r = runs[i]; r.n = r.e - r.s >= STILL ? seconds : r.e - r.s + seconds; };
+        for (const w of work.waits) {
+          const i = longestIn(w.from, w.to, true);
+          if (i >= 0 && runs[i].e - runs[i].s >= STILL) runs[i].n = w.ms / 1000;
+          else hold(w.from, w.to, w.ms / 1000);
+        }
+        set(0, leadIn);
+        // The ending: from the last still moment after the last step (a frame or two may change after it,
+        // such as a focus ring fading), the video lasts `tail`.
+        if (runs.length > 1) {
+          let i = runs.length - 1;
+          for (let k = runs.length - 1; k > 0 && runs[k].s >= (work.last ?? 0); k--) if (runs[k].e - runs[k].s >= STILL) { i = k; break; }
+          const rest = runs.slice(i + 1).reduce((sum, r) => sum + r.n, 0);
+          if (i < runs.length - 1) runs[i].n = Math.max(1 / 30, tail - rest); else set(i, tail);
+        }
+      }
+      const layout = () => { let o = 0; for (const r of runs) { r.o = o; o += r.n; } return o; };
+      const out = t => {
+        if (t == null) return null;
+        const r = runs[runAt(t)], length = r.e - r.s;
+        return r.o + (length > 0 ? Math.min(1, Math.max(0, (t - r.s) / length)) * r.n : 0);
+      };
+      // Time to read a caption before what it describes happens.
+      const reading = text => Math.min(5, Math.max(2, 1.2 + text.length / 15));
+      let total = layout();
+      if (retime) {
+        for (const c of work.captions) {
+          if (!c.text) continue;
+          const available = (out(c.to) ?? total) - (c.from == null ? 0 : out(c.from) + 0.3);
+          if (available < reading(c.text)) { hold(c.from, c.to, reading(c.text) - available); total = layout(); }
+        }
+      }
+      // When each caption is on screen, in the finished video's seconds.
+      const shownCaptions = [], FADE = 0.3;
+      for (const c of work.captions) {
+        // As when replaying: a caption appears just after the step before it, and is taken away a moment
+        // after that step (but before the next one).
+        const from = c.from == null ? 0 : out(c.from) + 0.3, to = out(c.to) ?? total;
+        const at = c.text ? from : Math.max(from, Math.min(from + 0.7, to - 0.3));
+        const prev = shownCaptions.at(-1);
+        if (prev && prev.end > at) prev.end = Math.max(prev.start, at);
+        if (!c.text) continue;
+        let gone = Infinity;
+        if (c.hide) {
+          const next = (out(c.hide.next) ?? total) - 0.3;
+          gone = c.hide.done == null ? next : Math.min(out(c.hide.done) + 1, next);
+          gone = Math.max(at + FADE * 2, gone);
+        }
+        shownCaptions.push({text: c.text, start: Math.max(0, at), end: gone});
+      }
+      const captionAt = t => {
+        for (const c of shownCaptions) {
+          if (t < c.start || t >= c.end) continue;
+          const a = Math.min(1, (t - c.start) / FADE, c.end === Infinity ? 1 : (c.end - t) / FADE);
+          return {text: c.text, a: Math.max(0, a)};
+        }
+        return null;
+      };
+      // Moments where a caption is fading: held frames are repeated there so the fade is smooth.
+      const fades = shownCaptions.flatMap(c => [[c.start, c.start + FADE], ...(c.end === Infinity ? [] : [[c.end - FADE, c.end]])]);
+
+      // 3. Drawing: the caption looks like the one shown when a plan is replayed.
+      const canvas = new OffscreenCanvas(width, height), ctx = canvas.getContext('2d');
+      const px = Math.round(height / 1080 * captionSize);
+      const font = `600 ${px}px system-ui, -apple-system, "Segoe UI", sans-serif`;
+      const lines = text => {
+        ctx.font = font;
+        const max = width * 0.78 - px * 2.2, out = [];
+        for (const paragraph of text.split('\n')) {
+          let line = '';
+          for (const word of paragraph.split(/\s+/).filter(Boolean)) {
+            const next = line ? `${line} ${word}` : word;
+            if (line && ctx.measureText(next).width > max) { out.push(line); line = word; } else line = next;
+          }
+          out.push(line);
+        }
+        return out;
+      };
+      const drawCaption = ({text, a}) => {
+        const rows = lines(text);
+        const lineHeight = px * 1.35, w = Math.min(width * 0.78, Math.max(...rows.map(r => ctx.measureText(r).width)) + px * 2.2);
+        const h = rows.length * lineHeight + px * 1.1;
+        const x = (width - w) / 2, y = height * 0.94 - h + (1 - a) * 12 * height / 1080;
+        ctx.save();
+        ctx.globalAlpha = a;
+        ctx.shadowColor = 'rgba(0,0,0,.35)'; ctx.shadowBlur = 30 * height / 1080; ctx.shadowOffsetY = 10 * height / 1080;
+        ctx.fillStyle = 'rgba(15,17,26,.88)';
+        ctx.beginPath(); ctx.roundRect(x, y, w, h, px * 0.6); ctx.fill();
+        ctx.shadowColor = 'transparent';
+        ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        rows.forEach((r, i) => ctx.fillText(r, width / 2, y + px * 0.55 + lineHeight * (i + 0.5)));
+        ctx.restore();
+      };
+      const frame = (sample, timestamp, duration) => {
+        const caption = captionAt(timestamp);
+        sample.draw(ctx, 0, 0, width, height);
+        if (caption && caption.a > 0) drawCaption(caption);
+        return new mb.VideoSample(canvas, {timestamp, duration});
+      };
+
+      // 4. The new video.
+      const bitrate = Math.round(Math.min(20e6, Math.max(4e6, width * height * fps * 0.07)));
+      const mbs = Math.ceil(width / 16) * Math.ceil(height / 16);
+      const level = [[30, 40500, 1620], [31, 108000, 3600], [32, 216000, 5120], [40, 245760, 8192], [42, 522240, 8704],
+        [50, 589824, 22080], [51, 983040, 36864], [52, 2073600, 36864]].find(([, rate, size]) => mbs <= size && mbs * fps <= rate)?.[0] ?? 52;
+      const codec = `avc1.6400${level.toString(16).padStart(2, '0')}`;
+      const supported = await VideoEncoder.isConfigSupported({codec, width, height, bitrate, framerate: fps}).catch(() => ({}));
+      if (!supported.supported) return {error: 'this Chrome cannot encode H.264 video'};
+      if (audio && !(await mb.canEncodeAudio('aac'))) return {error: 'this Chrome cannot convert the recorded sound'};
+      const target = new mb.StreamTarget(new WritableStream({
+        async write(chunk) {
+          const response = await fetch(`/write?at=${chunk.position}`, {method: 'POST', body: chunk.data});
+          if (!response.ok) throw new Error('could not save the polished video');
+        },
+      }), {chunked: true, chunkSize: PIECE});
+      const output = new mb.Output({format: new mb.Mp4OutputFormat({fastStart: false}), target});
+      const videoOut = new mb.VideoSampleSource({codec: 'avc', fullCodecString: codec, bitrate, keyFrameInterval: 2,
+        onEncoderConfig: config => { config.framerate = fps; }});
+      output.addVideoTrack(videoOut);
+      const audioOut = audio && new mb.AudioSampleSource({codec: 'aac', bitrate: 160e3});
+      if (audioOut) output.addAudioTrack(audioOut);
+      await output.start();
+      const copyVideo = async () => {
+        let run = -1, shown = 0;
+        for await (const sample of new mb.VideoSampleSink(video).samples()) {
+          const t = sample.timestamp;
+          if (t / end - shown >= 0.01) { shown = t / end; window.__standInProgress(0.3 + Math.min(0.69, shown * 0.7)); }
+          const i = runAt(t), r = runs[i], length = r.e - r.s;
+          if (Math.abs(r.n - length) < 1e-6) {
+            // Kept as it was, apart from the caption.
+            const at = r.o + (t - r.s);
+            const next = frame(sample, at, Math.max(1 / 600, sample.duration || 1 / fps));
+            await videoOut.add(next); next.close(); sample.close();
+            continue;
+          }
+          if (i === run) { sample.close(); continue; }
+          run = i;
+          // Held longer or shorter: this frame stays up for the whole new length, repeated while a caption fades.
+          const cuts = [r.o, r.o + r.n];
+          for (const [a, b] of fades) {
+            if (b <= r.o || a >= r.o + r.n) continue;
+            for (let x = Math.max(a, r.o); x < Math.min(b, r.o + r.n); x += 1 / 30) cuts.push(x);
+            cuts.push(Math.min(b, r.o + r.n));
+          }
+          const points = [...new Set(cuts.map(x => Math.round(x * 1e6) / 1e6))].sort((a, b) => a - b);
+          for (let k = 0; k + 1 < points.length; k++) {
+            if (points[k + 1] - points[k] < 1e-4) continue;
+            const next = frame(sample, points[k], points[k + 1] - points[k]);
+            await videoOut.add(next); next.close();
+          }
+          sample.close();
+        }
+        videoOut.close();
+      };
+      const copyAudio = async () => {
+        for await (const sample of new mb.AudioSampleSink(audio).samples()) { await audioOut.add(sample); sample.close(); }
+        audioOut.close();
+      };
+      await Promise.all([copyVideo(), audioOut && copyAudio()]);
+      await output.finalize();
+      window.__standInProgress(1);
+      return {ok: true, before: end, after: total, retimed: retime, captions: shownCaptions.length,
+        runs: runs.filter(r => r.e - r.s >= 0.2 || Math.abs(r.n - (r.e - r.s)) > 1e-6).map(r => [r.s, r.e, r.n].map(x => Math.round(x * 100) / 100)), shownCaptions};
+    }, {size, work, leadIn: plan.leadInMs / 1000, tail: plan.tailMs / 1000, captionSize: plan.captionSize ?? 34});
+    if (tty) process.stderr.write('\n');
+    if (!result.ok || !written) throw new UserError(`Couldn't polish the video: ${result.error ?? 'the result was empty'}.`);
+    await output.close(); output = null;
+    await rename(temporary, outFile);
+    return result;
+  } catch (error) {
+    if (tty) process.stderr.write('\n');
+    if (error instanceof UserError) throw error;
+    throw new UserError(`Couldn't polish the video: ${stalled ? `it stopped making progress for ${STALL_MS / 1000} seconds` : explainError(error)}.`);
+  } finally {
+    clearInterval(watchdog);
+    await browser?.close().catch(() => {});
+    await input?.close().catch(() => {});
+    if (output) { await output.close().catch(() => {}); await rm(temporary, {force: true}).catch(() => {}); }
+  }
+}
+
+// Settings that change how a replay moves through the site; a recording already has its own.
+const REPLAY_ONLY = ['pace', 'pauseAfter', 'cursor', 'cursorColor', 'cursorSize', 'clickEffect', 'accent', 'zoom'];
+async function polishMain(planArg, options) {
+  let planPath = resolve(planArg);
+  let raw;
+  try { raw = JSON.parse(await readFile(planPath, 'utf8')); } catch (error) {
+    throw new UserError(error.code === 'ENOENT' ? `There is no replay plan at ${planPath}.`
+      : `Couldn't read the replay plan ${shown(planPath)}: ${error.message}`);
+  }
+  // The timeline saved beside a video was chosen: polish that video with the plan it names.
+  if (raw && typeof raw.plan === 'string' && raw.url === undefined && planPath.endsWith('.timeline.json')) {
+    planPath = resolve(dirname(planPath), raw.plan);
+    try { raw = JSON.parse(await readFile(planPath, 'utf8')); } catch (error) {
+      throw new UserError(error.code === 'ENOENT' ? `The replay plan for this recording is missing: ${planPath}.`
+        : `Couldn't read the replay plan ${shown(planPath)}: ${error.message}`);
+    }
+  }
+  if (!raw || typeof raw !== 'object' || !Array.isArray(raw.steps)) throw new UserError('The replay plan must contain an array of steps.');
+  const plan = normalisePlan({url: 'about:blank', ...raw});
+  const timelineFile = await findTimeline(planPath);
+  if (!timelineFile)
+    throw new UserError(`There is no recording to polish for ${shown(planPath)}. Polish works on plans recorded with Stand-in` +
+      ' (it keeps a timeline beside the video). To make a video from this plan, replay it instead.');
+  let timeline;
+  try { timeline = JSON.parse(await readFile(timelineFile, 'utf8')); } catch (error) {
+    throw new UserError(`Couldn't read the timeline ${shown(timelineFile)}: ${error.message}`);
+  }
+  const videoFile = resolve(dirname(timelineFile), String(timeline.video ?? ''));
+  if (!timeline.video || !existsSync(videoFile))
+    throw new UserError(`The recorded video for this plan is missing: ${videoFile}. Replay the plan instead.`);
+  let outFile;
+  if (options.output) {
+    outFile = resolve(options.output);
+    if (!/\.mp4$/i.test(outFile)) throw new UserError('Video output must end in .mp4.');
+    if (existsSync(outFile)) throw new UserError(`Video already exists: ${outFile}. Choose a new output path.`);
+  } else {
+    const name = freeName(`${basename(videoFile, '.mp4')}-polished`, n => join(dirname(videoFile), `${n}.mp4`));
+    outFile = join(dirname(videoFile), `${name}.mp4`);
+  }
+  const recorded = readTimeline(timeline);
+  if (recorded.edited)
+    log(`Warning: ${shown(timelineFile)} was changed, and polish ignores what was added to it. Put captions and pauses in the plan: ${shown(planPath)}.`);
+  const work = polishPlan(plan, recorded.steps);
+  if (!work.matched && plan.steps.length)
+    log("None of the plan's steps match the recording, so captions go at the start and end. Replay the plan if it was rewritten.");
+  const {chromium} = await loadDeps();
+  const chromePath = await findChrome(options.chrome ?? plan.chrome);
+  log(`Polishing ${shown(videoFile)} with ${shown(planPath)}`);
+  const result = await polishVideo({chromium, chromePath, input: videoFile, output: outFile, plan, work});
+  if (process.env.STAND_IN_DEBUG) log(JSON.stringify({runs: result.runs, captions: result.shownCaptions, work}));
+  if (!result.retimed) log('The video has sound, so only captions were added; pauses keep their recorded length.');
+  const extras = Object.entries(work.unmatched).map(([action, n]) => n > 1 ? `${action} ×${n}` : action);
+  if (extras.length) log(`Not in the recording, so these steps only happen when you replay: ${extras.join(', ')}.`);
+  const replayOnly = REPLAY_ONLY.filter(k => raw[k] !== undefined || (k === 'pauseAfter' && raw.steps.some(s => s?.pauseAfter != null)));
+  if (replayOnly.length) log(`Polish leaves these to replay: ${replayOnly.join(', ')}.`);
+  log(`Your polished video is ready: ${outFile} (${clock(result.after)})`);
+  await writeResult({ok: true, video: outFile, plan: planPath});
+}
+
 async function quickMain() {
   const {values: options, positionals} = parseArgs({allowPositionals: true, options: {
     help: {type: 'boolean', short: 'h'}, chrome: {type: 'string'}, output: {type: 'string'},
@@ -2494,6 +2999,7 @@ async function quickMain() {
     console.log(`Usage:
   stand-in <website>                          Record a video and save an editable replay plan
   stand-in replay <plan.json> [--rehearse]    Replay the plan, optionally without recording
+  stand-in polish <plan.json>                 Add the plan's captions and pauses to the video you recorded
 
 Options:
   --output VIDEO.mp4     Where to save the video (default: recordings/<site>-<date>-<time>.mp4)
@@ -2514,6 +3020,10 @@ Press Shift twice, quickly, in the page to start and stop recording, or press En
       throw new UserError(error.code === 'ENOENT' ? `The folder for your videos doesn't exist: ${folder}`
         : `Stand-in can't use the folder for your videos, ${folder}: ${error.message}`);
     }
+  }
+  if (positionals[0] === 'polish') {
+    if (positionals.length !== 2) throw new UserError('Use stand-in polish <plan.json>.');
+    return polishMain(positionals[1], options);
   }
   const replay = positionals[0] === 'replay';
   if ((replay && positionals.length !== 2) || (!replay && positionals.length !== 1))
@@ -2636,7 +3146,7 @@ Press Shift twice, quickly, in the page to start and stop recording, or press En
       log('Everything in this tab is recorded; the video, plan and .sessions folder can contain private information.');
       let result;
       try { result = await done; } finally { terminal.close(); }
-      saved = {video: videoPath, plan: planPath, cutShort: result?.cutShort, trim: true};
+      saved = {video: videoPath, plan: planPath, cutShort: result?.cutShort, trim: true, timeline: result?.timeline};
       return;
     }
     if (plan.zoom && plan.zoom !== 1)
@@ -2669,7 +3179,10 @@ Press Shift twice, quickly, in the page to start and stop recording, or press En
     }
     const total = plan.steps.length, width = String(total).length;
     try {
+      const ends = captionEnds(plan.steps);
+      let captionEnd = null;
       for (const [index, step] of plan.steps.entries()) {
+        if (step.action === 'caption') captionEnd = ends.get(index) ?? null;
         const what = describeStep(step);
         log(`${String(index + 1).padStart(width)}/${total}  ${what}`);
         const timeout = step.timeout ?? plan.timeout;
@@ -2688,11 +3201,17 @@ Press Shift twice, quickly, in the page to start and stop recording, or press En
               throw new AssistantResponseError(actor.lastWait.warning);
             await actor.settle(began);
             await actor.wait(step.pauseAfter ?? plan.pauseAfter ?? actor.defaultPauseAfter(step));
+            // The caption's action is done.
+            if (index === captionEnd) { captionEnd = null; await actor.hideCaption(); }
           })()]);
         } catch (error) {
           if (error instanceof UserError && !step.optional) throw error; // crashed or stopped
           const why = explainError(error, {...step, timeout});
-          if (step.optional) { log(`${' '.repeat(width * 2 + 3)}skipped (optional): ${why}`); continue; }
+          if (step.optional) {
+            log(`${' '.repeat(width * 2 + 3)}skipped (optional): ${why}`);
+            if (index === captionEnd) { captionEnd = null; await actor.hideCaption(); }
+            continue;
+          }
           const location = shown(planPath);
           throw new UserError(`Step ${index + 1} of ${total} failed: ${what}\n  ${why}\n` +
             (error instanceof AssistantResponseError ? '  The assistant may not have answered, or answered somewhere Stand-in was not watching.\n' :
@@ -2720,7 +3239,9 @@ Press Shift twice, quickly, in the page to start and stop recording, or press En
     else if (ctx) await ctx.close().catch(() => {});
     // Chrome has closed; now make the video play everywhere and say where it is.
     if (saved?.video && existsSync(saved.video)) {
-      const length = await finishVideo({chromium, chromePath, file: saved.video, convert, trim: saved.trim});
+      const {note: length, cuts} = await finishVideo({chromium, chromePath, file: saved.video, convert, trim: saved.trim});
+      if (saved.timeline && saved.plan && existsSync(saved.plan))
+        await saveTimeline(saved.plan, saved.video, saved.timeline, cuts).catch(error => log(`Couldn't save the timeline for polishing: ${error.message}`));
       // In full, so it can be found whatever folder the terminal is in.
       if (saved.trim && saved.plan && existsSync(saved.plan)) log(`Replay plan: ${resolve(saved.plan)}`);
       if (saved.incomplete) log(`Saved what was recorded before the problem: ${resolve(saved.video)}`);
@@ -2732,7 +3253,7 @@ Press Shift twice, quickly, in the page to start and stop recording, or press En
 }
 
 export {Actor, captureInit, keepEvalInit, keepInOneTab, listenersInit, normalisePlan, oneTabInit, overlayInit, findChrome, keepWholeFragments,
-  liveCapture, liveRecording, makePlayable, recordToFile, requireSupportedNode, StepBuilder};
+  captionEnds, liveCapture, liveRecording, makePlayable, matchTimeline, polishPlan, readTimeline, recordToFile, requireSupportedNode, saveTimeline, StepBuilder};
 
 if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href)
   quickMain().catch(async error => {

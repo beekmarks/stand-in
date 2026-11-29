@@ -7,7 +7,7 @@ finished MP4, with no editing, exporting or converting.
 ![An example video: a caption appears, a link is highlighted, a question is typed into a chat assistant, and the answer appears](docs/demo.gif)
 
 *An example video made with Stand-in, showing a chat assistant on a made-up website (sped up 1.5×). The
-captions and highlights were added afterwards; see [Make it again, or polish it](#make-it-again-or-polish-it).*
+captions and highlights were added afterwards; see [Polish it, or make it again](#polish-it-or-make-it-again).*
 
 ## What you get
 
@@ -22,9 +22,10 @@ Every time you stop recording, Stand-in gives you:
 - **Even if something goes wrong.** The video is saved while you record. If you close the tab or Chrome,
   press Ctrl+C, or Chrome crashes before you stop, you still get everything up to that moment.
 - **A record of your steps, so you can make the video again.** Stand-in also saves a list of the
-  clicks and typing in your demo, called a replay plan, in the `demos` folder. Later, it can repeat
-  those steps and record a fresh video, for example after the website changes, or with captions,
-  highlights and a smooth cursor added. See [Make it again, or polish it](#make-it-again-or-polish-it).
+  clicks and typing in your demo, called a replay plan, in the `demos` folder. Add captions to it and
+  Stand-in puts them in your video, without visiting the site again. Or it can repeat those steps and
+  record a fresh video, for example after the website changes. See
+  [Polish it, or make it again](#polish-it-or-make-it-again).
 
 ## How it works
 
@@ -88,14 +89,43 @@ The replay plan in **demos** can contain page addresses and text you typed (pass
 out). The hidden **.sessions** folder holds your browser session, including sign-in cookies. Keep both
 private, and don't commit them to version control without checking.
 
-## Make it again, or polish it
+## Polish it, or make it again
 
-Replay visits the site again, does what you did, and records a **new** video. It doesn't change your
-first one. Use it when the site has changed, or to add captions and highlights by editing the plan (see
-the [plan reference](docs/plan-format.md)).
+Both start from the replay plan, and both make a new video, leaving the one you recorded as it is.
+
+- **Polish** adds captions to the video you recorded and sets how long it pauses. It doesn't visit the
+  site again, so it works every time, even on sites that [push back](#sites-that-push-back). Start here.
+- **Replay** visits the site again, does what you did, and records a fresh video. Use it when the site
+  has changed, or for what polish can't do: highlights, a different cursor, or another video size.
+
+### Polish
 
 1. Choose **Open Replay Plan** in the "Your video is ready" message, or open the `.json` file in
    **demos**.
+2. Add captions and change pauses (see [the five things people change most](#the-five-things-people-change-most)).
+3. Choose **Stand-in: Polish Video**. The plan that's open in the editor is used straight away. VS Code
+   says **Your video is ready** when it's done, for example
+   `wikipedia.org-2026-11-22-14-05-polished.mp4`, next to the video you recorded.
+
+What polish does:
+
+- **Captions appear where you put them.** A caption shows just after the step before it and goes once
+  the action after it is done. If there isn't time to read it before that action, the video holds still
+  for a moment.
+- **Pauses last as long as the plan says.** The first page shows for `leadInMs` (three seconds) and the
+  last for `tailMs`. Wherever the plan has a `wait`, the screen holds still for its `ms`, so recorded
+  pauses become one second unless you raise them. Everything that moves, such as a page loading or an
+  answer appearing, is kept as you recorded it.
+- **The rest is for replay.** Highlights, steps you added, `pace`, `pauseAfter` and cursor settings only
+  take effect when you replay; polish lists any it left out. A video recorded with sound gets captions,
+  but its pauses stay as they are.
+
+Polish needs the recording the plan came from, and a small `.timeline.json` file Stand-in saves next
+to it. Plans written by hand, or from an earlier version of Stand-in, can only be replayed.
+
+### Replay
+
+1. Open the plan, as for polish.
 2. Choose **Stand-in: Replay Plan**. The plan that's open in the editor replays straight away.
 3. Each step is listed in the terminal as it runs. VS Code says **Your video is ready** when it's done,
    for example `wikipedia.org-2026-11-22-14-05-replay.mp4`.
@@ -119,8 +149,9 @@ What to expect from replay:
 
 ### The five things people change most
 
-Open the plan (**Open Replay Plan**), change it, and replay. Settings go at the top of the plan, next to
-`"url"`; captions go in its `"steps"`.
+Open the plan (**Open Replay Plan**), change it, and polish or replay. Settings go at the top of the
+plan, next to `"url"`; captions go in its `"steps"`. Polish uses the lead-in, ending, waits, captions
+and caption size; replay uses everything.
 
 1. **How long the first page shows.** `"leadInMs": 3000` is three seconds before the first action.
    `"tailMs": 1500` is how long the video runs on after the last one.
@@ -129,7 +160,9 @@ Open the plan (**Open Replay Plan**), change it, and replay. Settings go at the 
    whole replay, cursor included. To linger at one point, add a step such as
    `{"action": "wait", "ms": 2000}`.
 3. **Captions.** Add `{"action": "caption", "text": "Search for a fund"}` before the step it describes;
-   it stays on screen until the next caption, or `{"action": "caption", "text": null}` to clear it.
+   it goes once that step is done. To keep one caption up across several steps, add
+   `"until": "next caption"`; it then stays until the next caption, or until
+   `{"action": "caption", "text": null}`.
    `"captionSize": 40` makes captions bigger. To draw attention to something, add
    `{"action": "highlight", "target": {"text": "Expense ratio"}, "ms": 1500}`.
 4. **The cursor and clicks.** `"cursorColor": "#111111"` and `"cursorSize": 36` change the cursor.
@@ -202,6 +235,7 @@ which needs Node.js 22 or newer. The assistant won't sign in for you.
 ```sh
 npm ci --prefix tools/recorder
 node tools/recorder/record.mjs wikipedia.org
+node tools/recorder/record.mjs polish demos/wikipedia.org-2026-11-22-14-05.json
 node tools/recorder/record.mjs replay demos/wikipedia.org-2026-11-22-14-05.json
 ```
 

@@ -69,12 +69,20 @@ Stand-in doesn't ask where to save. Videos go into the folder open in VS Code or
 - The hidden **.sessions** folder holds your sign-in cookies. Keep it private.
 - Check your company's rules before storing or sharing videos, plans or session data.
 
-## Optional: make the video again
+## Optional: add captions, or make the video again
 
-Replay visits the site again, repeats what you did, and records a new video. This is useful after the
-site changes, or after you add captions to the plan. Your first video isn't changed.
+**Polish** adds captions to the video you recorded and sets how long it pauses, without visiting the
+site again. Your first video isn't changed.
 
 1. Choose **Open Replay Plan** in the "Your video is ready" message.
+2. Add a step such as `{"action": "caption", "text": "Search for a fund"}` before the step it describes,
+   and save.
+3. Choose **Stand-in: Polish Video**. The new video ends in `-polished.mp4`.
+
+**Replay** visits the site again, repeats what you did, and records a new video. Use it after the site
+changes, or for highlights and cursor settings, which polish doesn't do.
+
+1. Open the plan, as above.
 2. Choose **Stand-in: Replay Plan**. The open plan replays straight away.
 3. Replay can make real changes on signed-in sites. A plan you recorded replays without asking, even
    after you edit it. If the plan came from someone else, the terminal asks once: type **y** and press

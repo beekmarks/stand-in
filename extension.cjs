@@ -41,6 +41,15 @@ function isPlan(document) {
   catch { return false; }
 }
 
+// The timeline saved beside a recorded video names its plan.
+function timelinePlan(document) {
+  if (document?.uri?.scheme !== 'file' || !document.uri.fsPath.toLowerCase().endsWith('.timeline.json')) return null;
+  try {
+    const timeline = JSON.parse(document.getText());
+    return typeof timeline?.plan === 'string' ? path.resolve(path.dirname(document.uri.fsPath), timeline.plan) : null;
+  } catch { return null; }
+}
+
 // People type "wikipedia.org"; add https:// for them. Returns null when it isn't a usable website address.
 function websiteAddress(value) {
   const text = String(value ?? '').trim();
@@ -138,6 +147,28 @@ function createCommands(vscode, extensionPath, {runtime = () => recorderRuntime(
     catch (error) { listener?.dispose(); throw error; }
   }
 
+  // The plan open in the editor is used straight away (saved first); otherwise choose one.
+  async function withPlan(action, name, openLabel) {
+    const open = vscode.window.activeTextEditor?.document;
+    let planPath = isPlan(open) ? open.uri.fsPath : timelinePlan(open);
+    if (!planPath) {
+      const selected = await vscode.window.showOpenDialog({
+        canSelectFiles: true, canSelectFolders: false, canSelectMany: false,
+        filters: {'Demo plans': ['json']}, openLabel,
+        ...(open?.uri?.scheme === 'file' && open.uri.fsPath.endsWith('.json') ? {defaultUri: open.uri} : {}),
+      });
+      planPath = selected?.[0]?.fsPath;
+    }
+    if (!planPath) return;
+    if (open && isPlan(open) && open.isDirty) await open.save();
+    const chosen = await runtimeReady();
+    if (!chosen) return;
+    // Videos go next to the recording the plan came from: demos/x.json → recordings/ beside demos/.
+    const cwd = path.basename(path.dirname(planPath)) === 'demos' ? path.dirname(path.dirname(planPath)) : await outputFolder();
+    if (!cwd) return;
+    await run([action, planPath], cwd, name, chosen);
+  }
+
   return {
     async record() {
       const last = memory?.get('standIn.lastSite');
@@ -161,27 +192,8 @@ function createCommands(vscode, extensionPath, {runtime = () => recorderRuntime(
       if (!cwd) return;
       await run([url], cwd, 'Record website', chosen);
     },
-    async replay() {
-      // The plan open in the editor replays straight away; otherwise choose one.
-      const open = vscode.window.activeTextEditor?.document;
-      let planPath = isPlan(open) ? open.uri.fsPath : null;
-      if (!planPath) {
-        const selected = await vscode.window.showOpenDialog({
-          canSelectFiles: true, canSelectFolders: false, canSelectMany: false,
-          filters: {'Demo plans': ['json']}, openLabel: 'Choose replay plan',
-          ...(open?.uri?.scheme === 'file' && open.uri.fsPath.endsWith('.json') ? {defaultUri: open.uri} : {}),
-        });
-        planPath = selected?.[0]?.fsPath;
-      }
-      if (!planPath) return;
-      if (open && isPlan(open) && open.isDirty) await open.save();
-      const chosen = await runtimeReady();
-      if (!chosen) return;
-      // Replays go next to the recording they came from: demos/x.json → recordings/ beside demos/.
-      const cwd = path.basename(path.dirname(planPath)) === 'demos' ? path.dirname(path.dirname(planPath)) : await outputFolder();
-      if (!cwd) return;
-      await run(['replay', planPath], cwd, 'Replay plan', chosen);
-    },
+    async replay() { await withPlan('replay', 'Replay plan', 'Choose replay plan'); },
+    async polish() { await withPlan('polish', 'Polish video', 'Choose the plan of the video to polish'); },
   };
 }
 

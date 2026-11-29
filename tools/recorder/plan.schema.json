@@ -142,7 +142,7 @@
             "string",
             "null"
           ],
-          "description": "type: text to type. caption: caption text (null hides)."
+          "description": "type: text to type. caption: caption text, shown until the action after it is done (null hides)."
         },
         "submit": {
           "type": "boolean",
@@ -268,6 +268,11 @@
         "timeout": {
           "type": "number",
           "description": "ms to wait for the target (default: plan timeout)."
+        },
+        "until": {
+          "type": "string",
+          "enum": ["next caption"],
+          "description": "caption: keep it on screen until the next caption step. Without it, a caption goes once the action after it is done."
         },
         "note": {
           "type": "string",

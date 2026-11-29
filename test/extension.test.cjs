@@ -114,6 +114,25 @@ test('the plan open in the editor replays at once, next to its recording', async
   assert.ok(saved, 'unsaved edits are saved before replaying');
 });
 
+test('polish uses the plan open in the editor, next to its recording', async () => {
+  const plan = {uri: {scheme: 'file', fsPath: '/videos/demos/wikipedia.org-2026-11-22-07-04.json'}, isDirty: false,
+    getText: () => JSON.stringify({url: 'https://www.wikipedia.org/', steps: []})};
+  const {commands, tasks} = fixture({active: {document: plan}, selections: [() => assert.fail('no file dialog')]});
+  await commands.polish();
+  assert.deepEqual(tasks[0].execution.args.slice(1), ['polish', '/videos/demos/wikipedia.org-2026-11-22-07-04.json']);
+  assert.equal(tasks[0].execution.options.cwd, '/videos');
+  assert.equal(tasks[0].name, 'Polish video');
+});
+
+test('polish with the timeline of a recording open uses the plan it names', async () => {
+  const timeline = {uri: {scheme: 'file', fsPath: '/videos/recordings/demo.timeline.json'},
+    getText: () => JSON.stringify({plan: '../demos/demo.json', video: 'demo.mp4', steps: []})};
+  const {commands, tasks} = fixture({active: {document: timeline}, selections: [() => assert.fail('no file dialog')]});
+  await commands.polish();
+  assert.deepEqual(tasks[0].execution.args.slice(1), ['polish', '/videos/demos/demo.json']);
+  assert.equal(tasks[0].execution.options.cwd, '/videos');
+});
+
 test('another JSON file in the editor is not mistaken for a plan', async () => {
   const other = {uri: {scheme: 'file', fsPath: '/work space/package.json'}, getText: () => '{"name": "x"}'};
   const {commands, tasks} = fixture({active: {document: other}, selections: [[{fsPath: '/plans/demo.json'}]]});

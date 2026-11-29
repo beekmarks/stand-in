@@ -37,6 +37,10 @@
       {
         "command": "standIn.replay",
         "title": "Stand-in: Replay Plan"
+      },
+      {
+        "command": "standIn.polish",
+        "title": "Stand-in: Polish Video"
       }
     ],
     "chatSkills": [

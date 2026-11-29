@@ -68,8 +68,16 @@ short to save.
 
 That's on purpose: pauses where nothing on screen changed are shortened to at most 3 seconds, and the
 time before your first action and after your last is trimmed. The terminal shows the before and after
-length. Anything that moves is kept, so to hold a moment longer, keep the pointer moving, or replay the
-plan and raise the `ms` of its `wait` step. Replays keep their timing exactly.
+length. Anything that moves is kept, so to hold a moment longer, keep the pointer moving, or raise the
+`ms` of the plan's `wait` step there and choose **Stand-in: Polish Video**. Replays keep their timing
+exactly.
+
+## Polish says there is no recording to polish
+
+Polish needs the video the plan came from and the `.timeline.json` file saved beside it in
+**recordings**. Plans written by hand, recorded by an earlier version of Stand-in, or whose video was
+moved or renamed, can't be polished; replay them instead. If you moved both files, keep them together
+and keep their names matching the plan's (`x.json`, `x.mp4`, `x.timeline.json`).
 
 ## The video won't play
 

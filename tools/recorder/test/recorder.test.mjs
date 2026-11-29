@@ -1826,3 +1826,150 @@ test('Ctrl+C during a replay keeps the video so far', {skip: process.platform ==
     assert.equal(existsSync(join(cwd, 'recordings', 'long-replay.mp4')), false);
   } finally { await new Promise(resolve => server.close(resolve)); }
 });
+
+test('polish adds captions and sets pauses in the recorded video, without visiting the site', {skip: process.platform === 'win32', timeout: 120000}, async () => {
+  const run = await liveCli('polish', `<body style="margin:0;background:#fff">
+    <button onclick="document.body.style.background='#9cf'">One</button>
+    <button onclick="document.body.style.background='#fc9'">Two</button></body>`);
+  const {page, cwd} = run;
+  try {
+    await page.waitForTimeout(500);
+    await doubleShift(page);
+    await waitForLiveState(page, 'recording');
+    await page.waitForTimeout(1000);
+    await page.getByRole('button', {name: 'One'}).click();
+    await page.waitForTimeout(4500);
+    await page.getByRole('button', {name: 'Two'}).click();
+    await page.waitForTimeout(1500);
+    await doubleShift(page);
+    const [code] = await run.exited;
+    assert.equal(code, 0, run.output);
+  } finally { await run.close(); }
+  const names = await readdir(join(cwd, 'recordings'));
+  const video = names.find(n => /\d\.mp4$/.test(n)), timelineName = names.find(n => n.endsWith('.timeline.json'));
+  assert.ok(video && timelineName, names.join(', '));
+  const timelineText = await readFile(join(cwd, 'recordings', timelineName), 'utf8');
+  // Compact, one moment per line, and says not to edit it.
+  assert.match(timelineText, /^\{\n"DO NOT EDIT": "Stand-in uses this file to polish the video\. Put captions and pauses in the replay plan instead: \.\.\/demos\//);
+  assert.match(timelineText, /\n\[\d+(\.\d+)?,"click",\{"role":"button","name":"One"\}\],?\n/);
+  const {readTimeline} = await import('../record.mjs');
+  const timeline = readTimeline(JSON.parse(timelineText));
+  assert.equal(timeline.edited, false);
+  const [one, two] = timeline.steps.filter(s => s.action === 'click');
+  // The pause between the clicks was shortened in the video (to 3 s), and the timeline knows it.
+  assert.ok(one.at > 0.3 && one.at < 3, JSON.stringify(timeline.steps));
+  assert.ok(two.at - one.at > 2.5 && two.at - one.at < 4.5, JSON.stringify(timeline.steps));
+  const planFile = join(cwd, 'demos', video.replace(/\.mp4$/, '.json'));
+  const plan = JSON.parse(await readFile(planFile, 'utf8'));
+  const i = plan.steps.findIndex(s => s.action === 'click' && s.target?.name === 'Two');
+  assert.equal(plan.steps[i - 1].action, 'wait');
+  plan.steps[i - 1].ms = 2000;
+  plan.steps.splice(i, 0, {action: 'caption', text: 'Now the second button'});
+  plan.steps.push({action: 'caption', text: null});
+  plan.steps.push({action: 'highlight', target: {role: 'button', name: 'One'}});
+  plan.pace = 'brisk';
+  await writeFile(planFile, JSON.stringify(plan, null, 2));
+  const chrome = await findChrome(process.env.CHROME_PATH);
+  const polished = spawnSync(process.execPath, [join(root, 'tools/recorder/record.mjs'), 'polish', planFile, '--chrome', chrome],
+    {cwd, encoding: 'utf8', timeout: 90000});
+  assert.equal(polished.status, 0, polished.stderr);
+  assert.match(polished.stderr, /Your polished video is ready: .*-polished\.mp4 \(0:\d\d\)/);
+  assert.match(polished.stderr, /only happen when you replay: highlight/);
+  assert.match(polished.stderr, /leaves these to replay: pace/);
+  const out = join(cwd, 'recordings', video.replace(/\.mp4$/, '-polished.mp4'));
+  // Choosing the timeline instead of the plan polishes with the plan it names, and a caption put in the
+  // timeline by mistake gets a warning.
+  const edited = JSON.parse(timelineText);
+  edited.moments.splice(1, 0, {action: 'caption', text: 'Oops'});
+  await writeFile(join(cwd, 'recordings', timelineName), JSON.stringify(edited, null, 2));
+  const again = spawnSync(process.execPath, [join(root, 'tools/recorder/record.mjs'), 'polish', join(cwd, 'recordings', timelineName), '--chrome', chrome],
+    {cwd, encoding: 'utf8', timeout: 90000});
+  assert.equal(again.status, 0, again.stderr);
+  assert.match(again.stderr, /-polished-2\.mp4/);
+  assert.match(again.stderr, /was changed, and polish ignores what was added to it\. Put captions and pauses in the plan: .*demos/);
+  const bytes = await readFile(out);
+  const server = createServer((req, res) => {
+    if (req.url === '/v.mp4') { res.setHeader('Content-Type', 'video/mp4'); res.end(bytes); }
+    else { res.setHeader('Content-Type', 'text/html'); res.end('<video muted></video>'); }
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const check = await browser.newPage();
+  try {
+    await check.goto(`http://127.0.0.1:${server.address().port}/`);
+    const look = await check.evaluate(async () => {
+      const v = document.querySelector('video');
+      v.src = URL.createObjectURL(await (await fetch('/v.mp4')).blob());
+      await new Promise(r => v.addEventListener('loadeddata', r, {once: true}));
+      const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight;
+      const g = c.getContext('2d');
+      const at = async t => {
+        v.currentTime = t;
+        await new Promise(r => v.addEventListener('seeked', r, {once: true}));
+        g.drawImage(v, 0, 0);
+        const px = (x, y) => [...g.getImageData(Math.round(x * c.width), Math.round(y * c.height), 1, 1).data];
+        return {bottom: px(0.5, 0.9), top: px(0.5, 0.5)};
+      };
+      const frames = [];
+      for (let t = 0; t < v.duration; t += 0.25) frames.push({t, ...(await at(t))});
+      return {duration: v.duration, frames};
+    });
+    const dark = p => p[0] < 60 && p[1] < 60 && p[2] < 70;
+    const blue = p => p[2] > 200 && p[0] < 190, orange = p => p[0] > 220 && p[2] < 190;
+    const f = look.frames;
+    // 3 s before anything happens (leadInMs).
+    const firstBlue = f.find(x => blue(x.top))?.t, firstOrange = f.find(x => orange(x.top))?.t;
+    assert.ok(firstBlue > 2.8, `the first click came at ${firstBlue} s`);
+    // The caption is up before the second click, and gone by the end.
+    const captioned = f.filter(x => dark(x.bottom));
+    assert.ok(captioned.length >= 6, `caption shown in ${captioned.length} frames`);
+    assert.ok(captioned.some(x => x.t < firstOrange && blue(x.top)), 'caption before the second click');
+    assert.ok(!dark(f.at(-1).bottom), 'caption hidden at the end');
+    // The pause between the clicks is the wait's 2 s, made long enough to read the caption (2.6 s).
+    const between = firstOrange - firstBlue;
+    assert.ok(between > 2.2 && between < 4, `${between} s between the clicks`);
+    // 1.5 s at the end (tailMs).
+    assert.ok(look.duration - firstOrange > 1.2 && look.duration - firstOrange < 3, `${look.duration - firstOrange} s after the last click`);
+  } finally { await check.close(); await new Promise(resolve => server.close(resolve)); }
+});
+
+test('polish finds the recorded steps in a plan that was edited, and says when there is nothing to polish', async () => {
+  const {matchTimeline, polishPlan} = await import('../record.mjs');
+  const a = {role: 'link', name: 'Products'}, b = {role: 'button', name: 'Search'}, c = {label: 'Query'};
+  const recorded = [{action: 'click', target: a, at: 1}, {action: 'wait', at: 2}, {action: 'type', target: c, at: 4},
+    {action: 'click', target: b, at: 6}, {action: 'scroll', at: 8}];
+  // A caption and a highlight added, the typing's target edited, the scroll deleted.
+  const steps = [{action: 'caption', text: 'Hello'}, {action: 'click', target: a}, {action: 'wait', ms: 2500},
+    {action: 'type', target: {placeholder: 'Search…'}}, {action: 'highlight', target: b}, {action: 'click', target: b}];
+  assert.deepEqual(matchTimeline(steps, recorded), [null, 1, null, 4, null, 6]);
+  const work = polishPlan({steps}, recorded);
+  assert.deepEqual(work.waits, [{from: 1, to: 4, ms: 2500}]);
+  assert.deepEqual(work.captions, [{from: null, to: 1, text: 'Hello', hide: {done: 1, next: 4}}]);
+  assert.deepEqual(work.unmatched, {highlight: 1});
+  const plan = join(dir, 'never-recorded.json');
+  await writeFile(plan, JSON.stringify({url: 'https://example.com/', steps: []}));
+  const result = spawnSync(process.execPath, [join(root, 'tools/recorder/record.mjs'), 'polish', plan], {cwd: dir, encoding: 'utf8'});
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /no recording to polish.*replay it instead/s);
+});
+
+test('a caption goes once the action after it is done, unless it is told to stay', async () => {
+  const {captionEnds} = await import('../record.mjs');
+  const link = {role: 'link', name: 'Funds'};
+  const steps = [
+    {action: 'caption', text: 'Open the funds menu'},  // 0: covers the hover and the click
+    {action: 'hover', target: link},
+    {action: 'click', target: {text: 'Index funds'}},
+    {action: 'caption', text: 'Ask a question'},       // 3: covers the typing and the wait for the answer
+    {action: 'click', target: {text: 'No thanks'}, optional: true},
+    {action: 'type', target: {label: 'Ask'}, text: 'What is an index fund?', submit: true},
+    {action: 'waitForStable', around: {text: 'Answer'}},
+    {action: 'wait', ms: 1000},
+    {action: 'caption', text: 'Stays a while', until: 'next caption'}, // 8
+    {action: 'click', target: link},
+    {action: 'caption', text: 'Replaced first'},       // 10: the next caption comes before any action
+    {action: 'caption', text: null},
+    {action: 'click', target: link},
+    {action: 'caption', text: 'At the end'},           // 13: nothing after it
+  ];
+  assert.deepEqual([...captionEnds(steps)], [[0, 2], [3, 6], [8, null], [10, null], [13, null]]);
+});

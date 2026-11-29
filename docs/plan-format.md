@@ -1,7 +1,9 @@
 # Replay plan format
 
-Stand-in writes a JSON plan in the `demos` folder for each video in `recordings`. Edit it to change a
-later **browser replay**; it does not modify the original video. A generated plan looks like:
+Stand-in writes a JSON plan in the `demos` folder for each video in `recordings`. Edit it, then
+**polish** the video you recorded (`stand-in polish <plan>`, or **Stand-in: Polish Video**) or
+**replay** the plan in the browser (`stand-in replay <plan>`). Both make a new video; neither modifies
+the original. A generated plan looks like:
 
 ```json
 {
@@ -20,19 +22,39 @@ later **browser replay**; it does not modify the original video. A generated pla
 
 `url` is the actual page at the start of capture. `profileDir` is relative to the plan and contains
 the browser session; do not share it. A replay using a session asks for approval. `audio` enables tab
-audio for replay. `--output` chooses a new replay video path.
+audio for replay. `--output` chooses a new video path.
+
+## Polish
+
+Polish works on the video you recorded, using the `.timeline.json` file saved beside it, which says
+when each recorded step happened. It doesn't open the site. From the plan it uses:
+
+- `caption` steps: shown just after the step before them, and gone a moment after the action they
+  describe (see [Captions](#captions)). If there isn't time to read a caption before that action, the
+  video holds still for a moment.
+- `wait` steps: the screen holds still for `ms` at the stillest moment between the steps around the
+  wait, or, if the screen never stops moving there, just before the next step.
+- `leadInMs`, `tailMs` and `captionSize`.
+
+Steps are matched to the recording in order, by action and target; a step whose target you edited
+still matches. Steps you added (other than captions and waits), highlights, and the settings `pace`,
+`pauseAfter`, `cursor`, `cursorColor`, `cursorSize`, `clickEffect`, `accent` and `zoom` only apply to
+replay. A video with sound gets captions only. The result is `<video>-polished.mp4` beside the
+original.
 
 ## Settings
 
 All are optional, and go at the top of the plan beside `url`.
 
+Settings marked † also apply when you polish.
+
 | Setting | What it changes | Default |
 | --- | --- | --- |
-| `leadInMs` | How long the first page shows before the first step, in ms | `3000` |
-| `tailMs` | How long the video runs on after the last step, in ms | `1500` |
+| `leadInMs` † | How long the first page shows before the first step, in ms | `3000` |
+| `tailMs` † | How long the video runs on after the last step, in ms | `1500` |
 | `pauseAfter` | Pause after every step, in ms; a step's own `pauseAfter` wins | about 500, by kind of step |
 | `pace` | Speed of the whole replay, cursor and pauses included: `relaxed`, `normal` or `brisk` | `normal` |
-| `captionSize` | Caption text size in pixels at 1080p | `34` |
+| `captionSize` † | Caption text size in pixels at 1080p | `34` |
 | `cursor` | Show the cursor; `false` also hides click effects | `true` |
 | `cursorColor` | Cursor fill color, as CSS | `#ffffff` |
 | `cursorSize` | Cursor size in pixels | `28` |
@@ -82,7 +104,7 @@ is still found.
 | `wait` | `ms` |
 | `waitFor` | `target`, `url`, or load `state` |
 | `waitForStable` | `target` or `around`, optional `quietMs`, `maxMs`, `minMs`, `changeMs` |
-| `caption` | `text`; use `null` to hide |
+| `caption` | `text`, or `null` to hide; optional `"until": "next caption"` (see [Captions](#captions)) |
 | `highlight` | `target`, optional `ms` |
 | `goto` | `url` |
 | `evaluate` | `js` (runs JavaScript on the site; review carefully) |
@@ -98,6 +120,20 @@ opens it, so older plans without the `hover` step still work. Password input is 
 replace `SET-ME` placeholders only after reviewing the plan and the sensitivity of the value. Captured
 actions are approximate: review selectors, waits, navigation and session state before replay. The
 [JSON schema](../tools/recorder/plan.schema.json) provides editor completion.
+
+### Captions
+
+A caption describes the action after it, and goes once that action is done. Pointing (`hover`),
+`scroll`, `move`, `wait` and optional steps on the way count as part of the action, and so do
+`waitFor` and `waitForStable` after it, so a caption before a question stays up while the answer
+appears. A caption followed by another caption, or with nothing after it, stays until the next caption
+or the end. To keep a caption up across several actions, add `"until": "next caption"`:
+
+```json
+{"action": "caption", "text": "Find a fund and compare it", "until": "next caption"}
+```
+
+It then stays until the next caption step; `{"action": "caption", "text": null}` takes it away.
 
 ### Waiting for chat answers
 
