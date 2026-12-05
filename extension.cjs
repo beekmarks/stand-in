@@ -5,6 +5,7 @@ const os = require('node:os');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
 const {spawnSync} = require('node:child_process');
+const {createSidebar, describeDemo, HOME} = require('./sidebar.cjs');
 
 const NODE_DOWNLOAD = 'https://nodejs.org/en/download';
 const MIN_NODE = 22;
@@ -51,6 +52,27 @@ function timelinePlan(document) {
   } catch { return null; }
 }
 
+// Plays a video in a VS Code tab, with VS Code's own video player; if that player isn't available, in the
+// computer's video player instead.
+async function playInEditor(vscode, file) {
+  const uri = vscode.Uri.file(file);
+  try { await vscode.commands.executeCommand('vscode.openWith', uri, 'vscode.videoPreview', {preview: false, preserveFocus: true}); }
+  catch { await vscode.env.openExternal(uri); }
+}
+
+const HELP_URL = 'https://github.com/beekmarks/stand-in#how-it-works';
+
+// What a plan has that Add Captions and Re-record with Effects would use.
+const EFFECT_SETTINGS = ['pace', 'pauseAfter', 'cursor', 'cursorColor', 'cursorSize', 'clickEffect', 'accent', 'zoom'];
+function planContents(plan) {
+  const steps = Array.isArray(plan?.steps) ? plan.steps : [];
+  return {
+    captions: steps.some(step => step?.action === 'caption' && step.text),
+    effects: EFFECT_SETTINGS.some(key => plan?.[key] !== undefined) ||
+      steps.some(step => step?.action === 'highlight' || step?.pauseAfter !== undefined),
+  };
+}
+
 // People type "wikipedia.org"; add https:// for them. Returns null when it isn't a usable website address.
 function websiteAddress(value) {
   const text = String(value ?? '').trim();
@@ -66,8 +88,10 @@ function websiteAddress(value) {
   } catch { return null; }
 }
 
+// The commands, and `homes`: the stand-in/ folders the sidebar lists.
+// `busy(folder)`: whether Stand-in is working on that demo now; `selected()`: what's selected in the sidebar.
 function createCommands(vscode, extensionPath, {runtime = () => recorderRuntime(), memory, workspaceMemory,
-  videosFolder = defaultFolder} = {}) {
+  videosFolder = defaultFolder, busy = () => false, selected = () => [], refresh = () => {}, reveal = async () => {}} = {}) {
   const recorder = path.join(extensionPath, 'tools', 'recorder', 'record.mjs');
   const remember = (store, key, value) => store?.update(key, value);
 
@@ -104,20 +128,25 @@ function createCommands(vscode, extensionPath, {runtime = () => recorderRuntime(
     try { result = JSON.parse(fs.readFileSync(resultFile, 'utf8')); } catch { return; }
     finally { fs.rm(resultFile, {force: true}, () => {}); }
     const open = async (choice) => {
-      if (choice === 'Open Video') await vscode.env.openExternal(vscode.Uri.file(result.video));
+      if (choice === 'Open in Video Player') await vscode.env.openExternal(vscode.Uri.file(result.video));
       else if (choice === 'Show in Folder') await vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(result.video));
-      else if (choice === 'Open Replay Plan') await vscode.window.showTextDocument(vscode.Uri.file(result.plan));
+      else if (choice === 'Open Plan') await vscode.window.showTextDocument(vscode.Uri.file(result.plan));
     };
+    // The new video opens in a VS Code tab, ready to watch, and is selected in the sidebar.
+    if (result.video) {
+      await playInEditor(vscode, result.video).catch(() => {});
+      await reveal(result.video).catch(() => {});
+    }
     if (result.ok && result.video) {
       // The full path, so it's clear where the video went.
       const choice = await vscode.window.showInformationMessage(`Your video is ready: ${result.video}`,
-        'Open Video', 'Show in Folder', ...(result.plan ? ['Open Replay Plan'] : []));
+        'Show in Folder', ...(result.plan ? ['Open Plan'] : []), 'Open in Video Player');
       return open(choice);
     }
     if (result.video) {
       const choice = await vscode.window.showWarningMessage(
-        `The replay stopped early; the video so far is saved in ${result.video}. ${String(result.error ?? '').split('\n')[0]}`,
-        'Open Video', ...(result.plan ? ['Open Replay Plan'] : []));
+        `The re-recording stopped early; the video so far is saved in ${result.video}. ${String(result.error ?? '').split('\n')[0]}`,
+        'Show in Folder', ...(result.plan ? ['Open Plan'] : []));
       return open(choice);
     }
     if (result.error) {
@@ -148,10 +177,12 @@ function createCommands(vscode, extensionPath, {runtime = () => recorderRuntime(
     catch (error) { listener?.dispose(); throw error; }
   }
 
-  // The plan open in the editor is used straight away (saved first); otherwise choose one.
-  async function withPlan(action, name, openLabel) {
-    const open = vscode.window.activeTextEditor?.document;
-    let planPath = isPlan(open) ? open.uri.fsPath : timelinePlan(open);
+  // A plan chosen in the sidebar, or the one open in the editor, is used straight away (saved first);
+  // otherwise choose one.
+  async function withPlan(action, name, openLabel, chosenPlan, ready = async () => true) {
+    const open = chosenPlan ? vscode.workspace.textDocuments?.find(d => d.uri?.fsPath === chosenPlan)
+      : vscode.window.activeTextEditor?.document;
+    let planPath = chosenPlan ?? (isPlan(open) ? open.uri.fsPath : timelinePlan(open));
     if (!planPath) {
       const selected = await vscode.window.showOpenDialog({
         canSelectFiles: true, canSelectFolders: false, canSelectMany: false,
@@ -162,6 +193,7 @@ function createCommands(vscode, extensionPath, {runtime = () => recorderRuntime(
     }
     if (!planPath) return;
     if (open && isPlan(open) && open.isDirty) await open.save();
+    if (!(await ready(planPath))) return;
     const chosen = await runtimeReady();
     if (!chosen) return;
     // Run in the folder that holds the plan's stand-in/ folder (stand-in/<demo>/<demo>-plan.json), or, for a
@@ -175,7 +207,7 @@ function createCommands(vscode, extensionPath, {runtime = () => recorderRuntime(
     await run([action, planPath], cwd, name, chosen);
   }
 
-  return {
+  const commands = {
     async record() {
       const last = memory?.get('standIn.lastSite');
       const typed = await vscode.window.showInputBox({
@@ -198,21 +230,181 @@ function createCommands(vscode, extensionPath, {runtime = () => recorderRuntime(
       if (!cwd) return;
       await run([url], cwd, 'Record website', chosen);
     },
-    async replay() { await withPlan('replay', 'Replay plan', 'Choose replay plan'); },
-    async polish() { await withPlan('polish', 'Polish video', 'Choose the plan of the video to polish'); },
+    // From the sidebar these get the demo (or its plan) they were chosen on. When the plan has nothing for
+    // them to add yet, they say how to add it (with Copilot, or by editing the plan) instead.
+    async addCaptions(item) {
+      await withPlan('captions', 'Add captions', 'Choose the plan of the demo to add captions to', planOf(item), async plan => {
+        const contents = readPlan(plan);
+        if (!contents || contents.captions) return true;
+        const choice = await vscode.window.showInformationMessage(
+          'This demo has no captions yet. Ask Copilot to write them, or add caption steps to the plan yourself, then choose Add Captions again.',
+          'Ask Copilot', 'Edit Plan');
+        await nextStep(choice, plan, 'captions');
+        return false;
+      });
+    },
+    async reRecord(item) {
+      await withPlan('effects', 'Re-record with effects', 'Choose the plan of the demo to re-record', planOf(item), async plan => {
+        const contents = readPlan(plan);
+        if (!contents || contents.effects) return true;
+        const choice = await vscode.window.showInformationMessage(
+          'This demo has no effects yet, such as highlights, a slower pace or a different cursor. Ask Copilot to add them, or ' +
+          'edit the plan yourself. If the website has changed, re-record it as it is.',
+          'Ask Copilot', 'Edit Plan', 'Re-record Anyway');
+        if (choice === 'Re-record Anyway') return true;
+        await nextStep(choice, plan, 'effects');
+        return false;
+      });
+    },
+    async askCopilot(item) { await askCopilot(planOf(item), 'change'); },
+    async openVideo(item) { if (item?.path) await playInEditor(vscode, item.path); },
+    async openInPlayer(item) { if (item?.path) await vscode.env.openExternal(vscode.Uri.file(item.path)); },
+    async showInFolder(item) {
+      const target = item?.path ?? homes().find(home => fs.existsSync(home));
+      if (target) await vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(target));
+      else vscode.window.showInformationMessage('Stand-in: there are no demos yet. Record one first.');
+    },
+    async stop(item) { item?.execution?.terminate(); },
+    // The sidebar's ? button: the short "How it works" in the README.
+    async help() { await vscode.env.openExternal(vscode.Uri.parse(HELP_URL)); },
+    // Moves videos or whole demos to the Trash (the Recycle Bin on Windows), after asking. From the
+    // sidebar's menu it gets the item and everything selected; from the Delete key, nothing, so it uses
+    // the selection.
+    async trash(item, selection) {
+      let items = (selection?.length ? selection : item ? [item] : selected() ?? [])
+        .filter(i => (i?.kind === 'video' || i?.kind === 'demo') && i.path);
+      // A video goes with its demo when both are chosen.
+      const demos = new Set(items.filter(i => i.kind === 'demo').map(i => i.demo.folder));
+      items = items.filter(i => i.kind === 'demo' || !demos.has(i.demo?.folder));
+      if (!items.length) return;
+      const folderOf = i => i.demo?.folder ?? path.dirname(i.path);
+      const working = items.filter(i => busy(folderOf(i)));
+      if (working.length) {
+        await vscode.window.showWarningMessage('Stand-in is still working on this demo. Wait for it to finish, or stop it, then try again.');
+        return;
+      }
+      const describe = i => i.kind === 'demo'
+        ? `the ${i.demo.site} demo${i.demo.when ? ` from ${i.demo.when}` : ''}` : `"${i.name ?? i.label}"`;
+      const contents = i => {
+        const n = i.demo.videos.length;
+        return `${n === 1 ? 'its video' : `its ${n} videos`}${i.demo.plan ? ' and its plan' : ''}`;
+      };
+      const originals = items.filter(i => i.kind === 'video' && i.original);
+      const bin = process.platform === 'win32' ? 'Recycle Bin' : 'Trash';
+      const message = items.length === 1 ? `Move ${describe(items[0])} to the ${bin}?` : `Move these ${items.length} items to the ${bin}?`;
+      const detail = [
+        items.length === 1 && items[0].kind === 'demo' ? `This includes ${contents(items[0])}.` : '',
+        items.length > 1 ? items.map(i => `• ${i.kind === 'demo' ? `The ${i.demo.site} demo${i.demo.when ? ` from ${i.demo.when}` : ''}, with ${contents(i)}`
+          : `${i.name ?? i.label}, from the ${i.demo.site} demo`}`).join('\n') : '',
+        originals.length ? `Without the original video, you won't be able to add captions to ${originals.length > 1 ? 'those demos' : 'this demo'}. Re-recording with effects still works.` : '',
+        `You can put it back from the ${bin}.`,
+      ].filter(Boolean).join('\n\n');
+      const choice = await vscode.window.showWarningMessage(message, {modal: true, detail}, `Move to ${bin}`);
+      if (choice !== `Move to ${bin}`) return;
+      const failed = [];
+      for (const i of items) {
+        const target = i.kind === 'demo' ? i.demo.folder : i.path;
+        try { await vscode.workspace.fs.delete(vscode.Uri.file(target), {recursive: true, useTrash: true}); }
+        catch (error) { failed.push(`${path.basename(target)}: ${error.message}`); }
+      }
+      refresh();
+      if (failed.length) await vscode.window.showErrorMessage(`Stand-in couldn't move ${failed.length === 1 ? 'this' : 'these'} to the ${bin}, so ${failed.length === 1 ? 'it was' : 'they were'} not deleted: ${failed.join('; ')}`);
+    },
   };
-}
+  return Object.assign(commands, {homes});
 
-function activate(context) {
-  const vscode = require('vscode');
-  const commands = createCommands(vscode, context.extensionPath,
-    {memory: context.globalState, workspaceMemory: context.workspaceState});
-  for (const [name, handler] of Object.entries(commands)) {
-    context.subscriptions.push(vscode.commands.registerCommand(`standIn.${name}`, async () => {
-      try { await handler(); }
-      catch (error) { vscode.window.showErrorMessage(`Stand-in: ${error.message}`); }
-    }));
+  // The plan as saved, or as open (and maybe unsaved) in the editor; null when it can't be read.
+  function readPlan(planPath) {
+    const open = vscode.workspace.textDocuments?.find(d => d.uri?.fsPath === planPath);
+    try { return planContents(JSON.parse(open ? open.getText() : fs.readFileSync(planPath, 'utf8'))); } catch { return null; }
+  }
+  async function nextStep(choice, planPath, kind) {
+    if (choice === 'Ask Copilot') await askCopilot(planPath, kind);
+    else if (choice === 'Edit Plan') await vscode.window.showTextDocument(vscode.Uri.file(planPath));
+  }
+  // Opens Copilot Chat with a request about this demo typed in, ready to change and send.
+  async function askCopilot(planPath, kind) {
+    const query = copilotRequest(planPath, kind, file => {
+      const local = (vscode.workspace.workspaceFolders ?? []).find(f => file.startsWith(f.uri.fsPath + path.sep));
+      return local ? path.relative(local.uri.fsPath, file).split(path.sep).join('/') : file;
+    });
+    // Agent mode, so Copilot can edit the plan and run Stand-in; typed in but not sent, to finish first.
+    try { await vscode.commands.executeCommand('workbench.action.chat.open', {query, isPartialQuery: true, mode: 'agent'}); }
+    catch {
+      await vscode.env.clipboard?.writeText(query);
+      await vscode.window.showInformationMessage(`Copilot Chat isn't available. This request is copied, ready to paste: ${query}`);
+    }
+  }
+
+  // The stand-in/ folders the sidebar shows: in each folder open in VS Code, and in Movies (Videos).
+  function homes() {
+    const local = (vscode.workspace.workspaceFolders ?? []).filter(folder => folder.uri.scheme === 'file');
+    return [...local.map(folder => path.join(folder.uri.fsPath, HOME)), path.join(videosFolder(), HOME)];
   }
 }
 
-module.exports = {activate, createCommands, checkNode, defaultFolder, recorderRuntime, websiteAddress};
+// The request typed into Copilot Chat for a demo. It starts with /stand-in, so Copilot uses the Stand-in
+// skill, and names the demo's plan, so it works on the right demo; then what to do, with an example to
+// change.
+function copilotRequest(planPath, kind, shown = file => file) {
+  const demo = planPath ? describeDemo(planPath) : null;
+  const which = demo ? `my ${demo.site} demo${demo.when ? ` from ${demo.when}` : ''}` : 'my latest demo';
+  const plan = planPath ? ` (plan: ${shown(planPath)})` : '';
+  if (kind === 'captions') return `/stand-in Add captions to ${which}${plan}. Put a short caption before each main step, saying what it shows.`;
+  if (kind === 'effects') return `/stand-in Re-record ${which}${plan} with effects: highlight the most important button, and use a slightly slower pace.`;
+  return `/stand-in Change ${which}${plan}: `;
+}
+
+// A sidebar item's plan: a demo's, or the plan item itself.
+const planOf = item => (typeof item?.planPath === 'string' ? item.planPath
+  : item?.kind === 'plan' && typeof item.path === 'string' ? item.path
+  : item?.kind === 'video' && typeof item.demo?.plan === 'string' ? item.demo.plan : undefined);
+
+function activate(context) {
+  const vscode = require('vscode');
+  let sidebar, view;
+  const {homes, ...commands} = createCommands(vscode, context.extensionPath,
+    {memory: context.globalState, workspaceMemory: context.workspaceState,
+      busy: folder => sidebar?.busy(folder), selected: () => view?.selection, refresh: () => sidebar?.refresh(),
+      // A video Stand-in just made: shown and selected in the sidebar, under its demo.
+      reveal: async file => { const video = sidebar?.videoItem(file); if (video) await view?.reveal(video, {select: true, focus: false, expand: true}); }});
+  // A video made outside Stand-in's own commands (by Copilot, or on the command line): show it in the
+  // sidebar and say where it is.
+  const announceNew = async video => {
+    await playInEditor(vscode, video.path).catch(() => {});
+    try { await view?.reveal(video, {select: true, focus: false, expand: true}); } catch {}
+    const choice = await vscode.window.showInformationMessage(
+      `New video in your ${video.demo.site} demo: ${video.name}. It's open in VS Code, listed in the Stand-in sidebar, and saved in ${video.path}`,
+      'Show in Folder', 'Open in Video Player');
+    if (choice === 'Open in Video Player') await vscode.env.openExternal(vscode.Uri.file(video.path));
+    else if (choice === 'Show in Folder') await vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(video.path));
+  };
+  sidebar = createSidebar(vscode, {homes, onNewVideo: video => { announceNew(video).catch(() => {}); }});
+  commands.refresh = async () => sidebar.refresh();
+  for (const [name, handler] of Object.entries(commands)) {
+    context.subscriptions.push(vscode.commands.registerCommand(`standIn.${name}`, async (...args) => {
+      try { await handler(...args); }
+      catch (error) { vscode.window.showErrorMessage(`Stand-in: ${error.message}`); }
+    }));
+  }
+  view = vscode.window.createTreeView('standIn.demos', {treeDataProvider: sidebar.provider, canSelectMany: true});
+  context.subscriptions.push(view, sidebar,
+    vscode.tasks.onDidStartTask(event => sidebar.started(event.execution)),
+    vscode.tasks.onDidEndTask(event => sidebar.ended(event.execution)));
+  // Keep the list up to date as demos are made, renamed or deleted, in Finder too.
+  let watchers = [];
+  const watch = () => {
+    for (const watcher of watchers) watcher.dispose();
+    watchers = homes().map(home => {
+      const watcher = vscode.workspace.createFileSystemWatcher(
+        new vscode.RelativePattern(vscode.Uri.file(path.dirname(home)), `${HOME}/**`));
+      watcher.onDidCreate(sidebar.refresh); watcher.onDidDelete(sidebar.refresh); watcher.onDidChange(sidebar.refresh);
+      return watcher;
+    });
+    sidebar.refresh();
+  };
+  watch();
+  context.subscriptions.push(vscode.workspace.onDidChangeWorkspaceFolders(watch), {dispose: () => watchers.forEach(w => w.dispose())});
+}
+
+module.exports = {activate, createCommands, checkNode, copilotRequest, defaultFolder, planContents, recorderRuntime, websiteAddress};

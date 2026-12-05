@@ -1,10 +1,11 @@
-# Replay plan format
+# Plan format
 
 Stand-in writes a JSON plan for each video it records, beside the video in the demo's folder
-(`stand-in/<demo>/<demo>-plan.json`; older demos have theirs in `demos/`). Edit it, then
-**polish** the video you recorded (`stand-in polish <plan>`, or **Stand-in: Polish Video**) or
-**replay** the plan in the browser (`stand-in replay <plan>`). Both make a new video; neither modifies
-the original. A generated plan looks like:
+(`stand-in/<demo>/<demo>-plan.json`; older demos have theirs in `demos/`). Edit it yourself, or ask
+Copilot to, then **add captions** to the video you recorded (`stand-in captions <plan>`, or
+**Stand-in: Add Captions**) or **re-record with effects** in the browser (`stand-in effects <plan>`, or
+**Stand-in: Re-record with Effects**). Both make a new video; neither modifies the original. A generated
+plan looks like:
 
 ```json
 {
@@ -22,12 +23,12 @@ the original. A generated plan looks like:
 ```
 
 `url` is the actual page at the start of capture. `profileDir` is relative to the plan and contains
-the browser session; do not share it. A replay using a session asks for approval. `audio` enables tab
-audio for replay. `--output` chooses a new video path.
+the browser session; do not share it. Re-recording with a session asks for approval. `audio` enables tab
+audio when re-recording. `--output` chooses a new video path.
 
-## Polish
+## Adding captions
 
-Polish works on the video you recorded, using the demo's `-timeline.json` file, which says
+`captions` works on the video you recorded, using the demo's `-timeline.json` file, which says
 when each recorded step happened. It doesn't open the site. From the plan it uses:
 
 - `caption` steps: shown just after the step before them, and gone a moment after the action they
@@ -39,28 +40,28 @@ when each recorded step happened. It doesn't open the site. From the plan it use
 
 Steps are matched to the recording in order, by action and target; a step whose target you edited
 still matches. Steps you added (other than captions and waits), highlights, and the settings `pace`,
-`pauseAfter`, `cursor`, `cursorColor`, `cursorSize`, `clickEffect`, `accent` and `zoom` only apply to
-replay. A video with sound gets captions only. The result is `<demo>-polished.mp4` in the demo's
-folder.
+`pauseAfter`, `cursor`, `cursorColor`, `cursorSize`, `clickEffect`, `accent` and `zoom` only apply when
+re-recording with effects. A video with sound gets captions only. The result is `<demo>-captions.mp4` in
+the demo's folder; a re-recording is `<demo>-effects.mp4`.
 
 ## Settings
 
 All are optional, and go at the top of the plan beside `url`.
 
-Settings marked † also apply when you polish.
+Settings marked † also apply when you add captions; the rest only when you re-record with effects.
 
 | Setting | What it changes | Default |
 | --- | --- | --- |
 | `leadInMs` † | How long the first page shows before the first step, in ms | `3000` |
 | `tailMs` † | How long the video runs on after the last step, in ms | `1500` |
 | `pauseAfter` | Pause after every step, in ms; a step's own `pauseAfter` wins | about 500, by kind of step |
-| `pace` | Speed of the whole replay, cursor and pauses included: `relaxed`, `normal` or `brisk` | `normal` |
+| `pace` | Speed of the whole re-recording, cursor and pauses included: `relaxed`, `normal` or `brisk` | `normal` |
 | `captionSize` † | Caption text size in pixels at 1080p | `34` |
 | `cursor` | Show the cursor; `false` also hides click effects | `true` |
 | `cursorColor` | Cursor fill color, as CSS | `#ffffff` |
 | `cursorSize` | Cursor size in pixels | `28` |
 | `accent` | Color of the click ring and highlights, as CSS | `#f5b400` |
-| `clickEffect` | Show a ring where the replay clicks | `true` |
+| `clickEffect` | Show a ring where each click lands | `true` |
 | `viewport` | Video size, `{"width": …, "height": …}` | 1920×1080 |
 | `zoom` | Enlarge the page, such as `1.25`, so small text is readable | `1` |
 | `fps` | Frames per second | `60` |
@@ -81,12 +82,12 @@ web components (open shadow DOM).
 Recording picks the most readable target it can: a label, placeholder or role and name, then a unique
 test id, then a form `name`, then CSS. When several elements share a role and name (such as "Read
 more" on every card), it adds `nth`. A long name, such as a headline, is shortened to its first few
-words. A link also gets `href`, where it goes as written in the page: on replay, when several links share
+words. A link also gets `href`, where it goes as written in the page: when re-recording, if several links share
 a name, the one with the same `href` is used, and when no link has the name any more, the link with the
 same `href` is. Ids that a site generates afresh on each visit (such as React's `_R_5l7d_`) are never
 used.
 
-Replay waits for any visible match, so a hidden copy of an element (in a mobile menu, say) doesn't hold
+Re-recording waits for any visible match, so a hidden copy of an element (in a mobile menu, say) doesn't hold
 it up. A link or button in a menu that's on screen but marked hidden from screen readers (`aria-hidden`)
 is still found.
 
@@ -115,11 +116,11 @@ skipped with a note in the terminal. Recording marks clicks that close a pop-up,
 as `"optional": true, "timeout": 3000`, since sites often don't show them again. When you click a link in a
 menu that opened because you pointed at a nav item, recording adds an optional `hover` step for that nav
 item first. Resting the pointer on something that opens a menu or shows a tip, without clicking, becomes a
-`hover` step with `"ms": 1000`, so the replay holds it there for a second.
-On replay, if a step's target is hidden in a closed menu, Stand-in points at (or clicks) the item that
+`hover` step with `"ms": 1000`, so a re-recording holds it there for a second.
+When re-recording, if a step's target is hidden in a closed menu, Stand-in points at (or clicks) the item that
 opens it, so older plans without the `hover` step still work. Password input is not captured;
 replace `SET-ME` placeholders only after reviewing the plan and the sensitivity of the value. Captured
-actions are approximate: review selectors, waits, navigation and session state before replay. The
+actions are approximate: review selectors, waits, navigation and session state before re-recording. The
 [JSON schema](../tools/recorder/plan.schema.json) provides editor completion.
 
 ### Captions
@@ -140,9 +141,9 @@ It then stays until the next caption step; `{"action": "caption", "text": null}`
 
 When you submit a question in a text field (press Enter, or click a button such as Send right after
 typing) and then wait for the answer, the captured plan gets a `waitForStable` step whose `around` is the
-question box, so replay waits for the answer however long it takes. If the page went to a new address
+question box, so a re-recording waits for the answer however long it takes. If the page went to a new address
 after you submitted, as with a search, the pause stays a fixed `wait`. Other pauses of more than a
-couple of seconds become one-second `wait` steps, so the replay moves briskly; their `note` says how
+couple of seconds become one-second `wait` steps, so a re-recording moves briskly; their `note` says how
 long you actually paused, and you can raise `ms` to keep more. In a hand-written plan, the step looks like this:
 
 ```json
@@ -154,5 +155,5 @@ It waits for the answer near the box to start appearing (up to `changeMs`, defau
 has stopped changing for `quietMs` (default 2000) with no visible loading or typing indicator. `minMs`
 sets a minimum wait for assistants that pause before answering; captured plans set it to about half the
 time you waited. `pauseAfter` gives viewers time to read.
-If no answer starts, or it never settles within `maxMs` (default 90000), the replay stops with an error
+If no answer starts, or it never settles within `maxMs` (default 90000), the re-recording stops with an error
 rather than recording an incomplete answer.

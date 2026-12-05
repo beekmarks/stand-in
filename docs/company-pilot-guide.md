@@ -7,16 +7,15 @@ video.
 ## What you'll get
 
 - **A finished video**, a standard MP4 that plays in QuickTime, Windows, PowerPoint, Teams and Slack.
-  It's named after the site and the time, such as `wikipedia.org-2026-11-22-14-05.mp4`, and VS Code
-  offers to open it.
+  It's named after the site and the time, such as `wikipedia.org-2026-11-22-14-05-original.mp4`, and
+  VS Code offers to open it.
 - **No dead air.** Long pauses where nothing on screen changes are shortened to at most 3 seconds, so
   you can stop and think while recording.
 - **No lost takes.** The video is saved while you record. If Chrome closes or crashes early, you still
   get everything up to that moment.
-- **A record of your steps, so you can make the video again.** Stand-in also saves a list of the
-  clicks and typing in your demo, next to the video in its folder. Later, it can repeat those steps and record a
-  fresh video, for example after the website changes, or with captions added. See
-  [Add captions, or make the video again](#optional-add-captions-or-make-the-video-again).
+- **Captions and effects afterwards, without a retake.** Stand-in also saves a list of the clicks and
+  typing in your demo, called its plan, next to the video. Ask Copilot to add captions, and Stand-in
+  puts them in your video. See [Add captions and effects](#optional-add-captions-and-effects).
 
 ## Set up once
 
@@ -38,8 +37,8 @@ Node.js built into VS Code. If your company manages software installations, ask 
    remembers the sign-in for next time.
 4. Press **Shift twice**, quickly. The tab's title now shows a red dot and a timer (● 0:01): you're
    recording. Do your demo.
-5. Press **Shift twice** again. Chrome closes; a few seconds later VS Code says **Your video is
-   ready**. Choose **Open Video**.
+5. Press **Shift twice** again. Chrome closes; a few seconds later the video opens in VS Code, ready
+   to watch.
 
 Shift on its own doesn't type anything, so it won't get in the way of your demo. If pressing Shift
 twice does nothing, click in the Stand-in terminal in VS Code and press **Enter** instead:
@@ -47,8 +46,11 @@ once to start, once to stop. (To see the terminal, choose **View > Terminal**.)
 
 Stand-in doesn't ask where to save. Everything goes in a **stand-in** folder, in the folder open in
 VS Code or, if none is, in **Movies** (**Videos** on Windows). Each demo has a folder of its own there,
-named after the site and the time, holding its video, its plan (`…-plan.json`) and any polished or
-replayed videos. **Show in Folder** in the "Your video is ready" message takes you there.
+named after the site and the time, holding the original video, its plan (`…-plan.json`) and any
+videos with captions or effects. **Show in Folder** in the "Your video is ready" message takes you
+there, and the Stand-in icon in the bar on the left of VS Code lists all your demos. To delete a
+video or a whole demo, right-click it there and choose **Move to Trash**; you can put it back from the
+Trash.
 
 ## What to expect
 
@@ -65,29 +67,30 @@ replayed videos. **Show in Folder** in the "Your video is ready" message takes y
 - The video shows everything that was visible in the tab. Stand-in doesn't hide account details or
   other sensitive information, so watch it first and use video editing software to remove anything
   that shouldn't be shared.
-- The replay plan can contain website addresses and text you typed (password fields are
+- The plan can contain website addresses and text you typed (password fields are
   left out).
 - The hidden **stand-in/.sessions** folder holds your sign-in cookies. Keep it private.
 - Check your company's rules before storing or sharing videos, plans or session data.
 
-## Optional: add captions, or make the video again
+## Optional: add captions and effects
 
-**Polish** adds captions to the video you recorded and sets how long it pauses, without visiting the
-site again. Your first video isn't changed.
+Your first video is never changed; each of these makes a new one.
 
-1. Choose **Open Replay Plan** in the "Your video is ready" message.
-2. Add a step such as `{"action": "caption", "text": "Search for a fund"}` before the step it describes,
-   and save.
-3. Choose **Stand-in: Polish Video**. The new video ends in `-polished.mp4`.
+**Add captions.** Click the Stand-in icon in the bar on the left of VS Code, then the Copilot button
+beside your demo. Copilot Chat opens with a request already started: finish it, such as *"add a caption
+before each step"*, and send it. Copilot writes the captions and makes the video, which ends in
+`-captions.mp4`. It doesn't visit the site again, so it always works.
 
-**Replay** visits the site again, repeats what you did, and records a new video. Use it after the site
-changes, or for highlights and cursor settings, which polish doesn't do.
+Prefer to do it yourself? Choose **Open Plan** in the "Your video is ready" message, add a step such as
+`{"action": "caption", "text": "Search for a fund"}` before the step it describes, save, and choose
+**Add Captions** beside the demo.
 
-1. Open the plan, as above.
-2. Choose **Stand-in: Replay Plan**. The open plan replays straight away.
-3. Replay can make real changes on signed-in sites. A plan you recorded replays without asking, even
-   after you edit it. If the plan came from someone else, the terminal asks once: type **y** and press
-   Enter only if you approve its actions.
+**Re-record with effects.** For highlights, a bigger cursor, a slower pace, or after the website
+changes, ask Copilot the same way (*"highlight the Search button and slow it down"*), or edit the plan
+and choose **Re-record with Effects**. Chrome opens and does your demo again; the new video ends in
+`-effects.mp4`. It can make real changes on signed-in sites. A plan you recorded runs without asking,
+even after you edit it. If the plan came from someone else, the terminal asks once: type **y** and
+press Enter only if you approve its actions.
 
 If a step can't be done because the site changed, Stand-in stops, says which step and why, and keeps
 the video up to that point.
@@ -96,7 +99,7 @@ the video up to that point.
 
 If GitHub Copilot is available in your VS Code setup, you can describe the demo instead of performing
 it. For example: “Use Stand-in to open Wikipedia, search for space exploration, and show the result.”
-You'll still need to sign in yourself and approve any signed-in replay.
+You'll still need to sign in yourself and approve any signed-in re-recording.
 
 Try the site by hand first. Some sites show security checks to browsers controlled by a program, or a
 different page on a second visit, and a quick recording of your own shows whether that happens before
@@ -129,8 +132,8 @@ fully quit and reopen VS Code.
 
 To drive the website yourself instead, say **“Use Stand-in to let me record a demo of
 https://www.wikipedia.org manually.”** The assistant will start the recorder and tell you to press
-Shift twice to start and stop, and should report where it saved the video and replay plan. With the skill alone, ask
-Copilot to replay a plan instead of using the Command Palette.
+Shift twice to start and stop, and should report where it saved the video and plan. With the skill
+alone, ask Copilot to add captions or effects instead of using the sidebar or Command Palette.
 
 The skill includes the recorder's dependencies; the extension's Command Palette commands are not
 available with the skill alone. Skill availability depends on the active agent and your company's

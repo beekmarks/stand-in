@@ -22,7 +22,7 @@ class UserError extends Error {
 // The person stopped before anything was recorded: not a failure, nothing to report.
 class Cancelled extends UserError {}
 const CRASHED = 'The Chrome tab crashed, usually because it ran out of memory. Very busy pages (videos, animations)' +
-  ' are the hardest to record; try a shorter recording, or set "fps": 30 in the plan for replays.';
+  ' are the hardest to record; try a shorter recording, or set "fps": 30 in the plan for re-recordings.';
 
 // ------------------------------------------------------------------------------------------
 // Dependencies are installed with the package.
@@ -1680,10 +1680,11 @@ function freeName(base, ...files) {
 // Everything Stand-in makes goes in one folder, stand-in/, with a folder for each demo named after the
 // site and when it was recorded. Each file in it is that name and what it is:
 //   stand-in/fidelity.com-2026-11-28-14-11/fidelity.com-2026-11-28-14-11-plan.json      (the one to edit)
-//                                        …-recording.mp4, …-polished.mp4, …-replay.mp4, …-timeline.json
+//                                        …-original.mp4, …-captions.mp4, …-effects.mp4, …-timeline.json
+// (Demos saved before these names have -recording, -polished and -replay videos; they still work.)
 //   stand-in/.sessions/                  signed-in browser profiles
 const HOME = 'stand-in';
-const FILE_TYPE = /-(plan|recording|timeline|polished|replay)(-\d+)?(-incomplete)?\.(json|mp4)$/i;
+const FILE_TYPE = /-(plan|original|captions|effects|timeline|recording|polished|replay)(-\d+)?(-incomplete)?\.(json|mp4)$/i;
 // The demo's name from any of its files: fidelity.com-2026-11-28-14-11.
 const demoName = file => basename(file).replace(FILE_TYPE, '').replace(/\.(json|mp4)$/i, '');
 // Plans from before stand-in/ (demos/x.json, with videos in recordings/) still work as they did.
@@ -2111,14 +2112,14 @@ async function confirmSignedInReplay(plan, planText, approved, planPath) {
   }
   if (!approved) {
     if (!process.stdin.isTTY || !process.stdout.isTTY)
-      throw new UserError('Stand-in didn\'t record this plan here, and replays can act as you on signed-in sites.\n' +
+      throw new UserError('Stand-in didn\'t record this plan here, and re-recording can act as you on signed-in sites.\n' +
         '  Review it for actions that change real data, then rerun with --confirm-signed-in (explicit approval).');
     const prompt = createInterface({input: process.stdin, output: process.stdout});
     try {
-      const answer = await prompt.question('Stand-in didn\'t record this plan here. Replays use your saved browser\n' +
+      const answer = await prompt.question('Stand-in didn\'t record this plan here. Re-recording uses your saved browser\n' +
         'session, so on sites where you are signed in it acts as you and can make real changes.\n' +
-        'Review the plan first. Replay it? [y/N] ');
-      if (!/^(y|yes)$/i.test(answer.trim())) throw new Cancelled('Replay cancelled.');
+        'Review the plan first. Re-record it? [y/N] ');
+      if (!/^(y|yes)$/i.test(answer.trim())) throw new Cancelled('Re-recording cancelled.');
     } finally { prompt.close(); }
   }
   // Asked once: the same plan replays without asking again.
@@ -2479,8 +2480,8 @@ async function liveCapture({ctx, page, plan, planPath, profileDir}) {
       // You recorded this yourself, so replaying it as recorded needs no confirmation.
       if (profileDir) await approvePlan(profileDir, text, planPath).catch(() => {});
       // The video is what matters most: a missed action only means the plan may need a step added.
-      if (error) log(`An action couldn't be captured, so the replay plan may be missing a step: ${shown(planPath)}. The video is fine.`);
-      if (builder.secrets) log('Password input was not captured; replace SET-ME in the replay plan if needed.');
+      if (error) log(`An action couldn't be captured, so the plan may be missing a step: ${shown(planPath)}. The video is fine.`);
+      if (builder.secrets) log('Password input was not captured; replace SET-ME in the plan if needed.');
       // When each step happened in the video, so it can be polished (captions, pauses) without visiting the site again.
       if (videoStart == null) return {};
       return {timeline: steps.map(step => {
@@ -2564,7 +2565,7 @@ async function saveTimeline(planPath, videoPath, timeline, cuts = []) {
   const moments = timeline.filter(step => !UNTIMED.has(step.action)).map(step => [
     step.at == null ? null : Math.round(afterCuts(step.at, cuts) * 1000) / 1000, step.action, ...(step.target ? [step.target] : [])]);
   const text = '{\n' +
-    `"DO NOT EDIT": ${JSON.stringify(`Stand-in uses this file to polish the video. Put captions and pauses in the replay plan instead: ${plan}`)},\n` +
+    `"DO NOT EDIT": ${JSON.stringify(`Stand-in uses this file to add captions to the video. Put captions and pauses in the plan instead: ${plan}`)},\n` +
     `"plan": ${JSON.stringify(plan)},\n"video": ${JSON.stringify(relative(dirname(file), videoPath).split('\\').join('/'))},\n"moments": [\n` +
     moments.map(m => JSON.stringify(m)).join(',\n') + '\n]}\n';
   await writeFile(file, text);
@@ -2684,12 +2685,12 @@ async function polishVideo({chromium, chromePath, input: inFile, output: outFile
   if (!bundle) throw new UserError('The mediabunny package is missing; reinstall Stand-in.');
   const ORIGIN = 'https://stand-in.invalid';
   const tty = process.stderr.isTTY;
-  const temporary = outFile.replace(/\.mp4$/i, '') + '.polishing.mp4';
+  const temporary = outFile.replace(/\.mp4$/i, '') + '.adding-captions.mp4';
   let browser, input, output, written = 0, lastShown = 0, movedAt = Date.now(), stalled = false;
   const progress = p => {
     movedAt = Date.now();
-    if (tty) process.stderr.write(`\r[stand-in] Polishing the video… ${Math.floor(p * 100)}%`);
-    else if (!lastShown) { lastShown = 1; log('Polishing the video…'); }
+    if (tty) process.stderr.write(`\r[stand-in] Adding captions… ${Math.floor(p * 100)}%`);
+    else if (!lastShown) { lastShown = 1; log('Adding captions…'); }
   };
   const watchdog = setInterval(() => {
     if (!browser || stalled || Date.now() - movedAt < STALL_MS) return;
@@ -2904,7 +2905,7 @@ async function polishVideo({chromium, chromePath, input: inFile, output: outFile
       const target = new mb.StreamTarget(new WritableStream({
         async write(chunk) {
           const response = await fetch(`/write?at=${chunk.position}`, {method: 'POST', body: chunk.data});
-          if (!response.ok) throw new Error('could not save the polished video');
+          if (!response.ok) throw new Error('could not save the captioned video');
         },
       }), {chunked: true, chunkSize: PIECE});
       const output = new mb.Output({format: new mb.Mp4OutputFormat({fastStart: false}), target});
@@ -2957,14 +2958,14 @@ async function polishVideo({chromium, chromePath, input: inFile, output: outFile
         runs: runs.filter(r => r.e - r.s >= 0.2 || Math.abs(r.n - (r.e - r.s)) > 1e-6).map(r => [r.s, r.e, r.n].map(x => Math.round(x * 100) / 100)), shownCaptions};
     }, {size, work, leadIn: plan.leadInMs / 1000, tail: plan.tailMs / 1000, captionSize: plan.captionSize ?? 34});
     if (tty) process.stderr.write('\n');
-    if (!result.ok || !written) throw new UserError(`Couldn't polish the video: ${result.error ?? 'the result was empty'}.`);
+    if (!result.ok || !written) throw new UserError(`Couldn't add captions to the video: ${result.error ?? 'the result was empty'}.`);
     await output.close(); output = null;
     await rename(temporary, outFile);
     return result;
   } catch (error) {
     if (tty) process.stderr.write('\n');
     if (error instanceof UserError) throw error;
-    throw new UserError(`Couldn't polish the video: ${stalled ? `it stopped making progress for ${STALL_MS / 1000} seconds` : explainError(error)}.`);
+    throw new UserError(`Couldn't add captions to the video: ${stalled ? `it stopped making progress for ${STALL_MS / 1000} seconds` : explainError(error)}.`);
   } finally {
     clearInterval(watchdog);
     await browser?.close().catch(() => {});
@@ -2974,35 +2975,36 @@ async function polishVideo({chromium, chromePath, input: inFile, output: outFile
 }
 
 // Settings that change how a replay moves through the site; a recording already has its own.
-const REPLAY_ONLY = ['pace', 'pauseAfter', 'cursor', 'cursorColor', 'cursorSize', 'clickEffect', 'accent', 'zoom'];
+const EFFECTS_ONLY = ['pace', 'pauseAfter', 'cursor', 'cursorColor', 'cursorSize', 'clickEffect', 'accent', 'zoom'];
 async function polishMain(planArg, options) {
   let planPath = resolve(planArg);
   let raw;
   try { raw = JSON.parse(await readFile(planPath, 'utf8')); } catch (error) {
-    throw new UserError(error.code === 'ENOENT' ? `There is no replay plan at ${planPath}.`
-      : `Couldn't read the replay plan ${shown(planPath)}: ${error.message}`);
+    throw new UserError(error.code === 'ENOENT' ? `There is no plan at ${planPath}.`
+      : `Couldn't read the plan ${shown(planPath)}: ${error.message}`);
   }
   // The timeline saved beside a video was chosen: polish that video with the plan it names.
   if (raw && typeof raw.plan === 'string' && raw.url === undefined && /[.-]timeline\.json$/i.test(planPath)) {
     planPath = resolve(dirname(planPath), raw.plan);
     try { raw = JSON.parse(await readFile(planPath, 'utf8')); } catch (error) {
-      throw new UserError(error.code === 'ENOENT' ? `The replay plan for this recording is missing: ${planPath}.`
-        : `Couldn't read the replay plan ${shown(planPath)}: ${error.message}`);
+      throw new UserError(error.code === 'ENOENT' ? `The plan for this recording is missing: ${planPath}.`
+        : `Couldn't read the plan ${shown(planPath)}: ${error.message}`);
     }
   }
-  if (!raw || typeof raw !== 'object' || !Array.isArray(raw.steps)) throw new UserError('The replay plan must contain an array of steps.');
+  if (!raw || typeof raw !== 'object' || !Array.isArray(raw.steps)) throw new UserError('The plan must contain an array of steps.');
   const plan = normalisePlan({url: 'about:blank', ...raw});
   const timelineFile = await findTimeline(planPath);
   if (!timelineFile)
-    throw new UserError(`There is no recording to polish for ${shown(planPath)}. Polish works on plans recorded with Stand-in` +
-      ' (it keeps a timeline beside the video). To make a video from this plan, replay it instead.');
+    throw new UserError(`There is no original video to add captions to for ${shown(planPath)}. Captions can be added to` +
+      ' demos recorded with Stand-in (it keeps a timeline beside the video). For this plan, re-record it with effects instead;' +
+      ' its captions are included.');
   let timeline;
   try { timeline = JSON.parse(await readFile(timelineFile, 'utf8')); } catch (error) {
     throw new UserError(`Couldn't read the timeline ${shown(timelineFile)}: ${error.message}`);
   }
   const videoFile = resolve(dirname(timelineFile), String(timeline.video ?? ''));
   if (!timeline.video || !existsSync(videoFile))
-    throw new UserError(`The recorded video for this plan is missing: ${videoFile}. Replay the plan instead.`);
+    throw new UserError(`The original video for this plan is missing: ${videoFile}. Re-record it with effects instead.`);
   let outFile;
   if (options.output) {
     outFile = resolve(options.output);
@@ -3010,26 +3012,26 @@ async function polishMain(planArg, options) {
     if (existsSync(outFile)) throw new UserError(`Video already exists: ${outFile}. Choose a new output path.`);
   } else {
     const folder = videoFolder(planPath);
-    const name = freeName(`${oldLayout(planPath) ? basename(videoFile, '.mp4') : demoName(planPath)}-polished`, n => join(folder, `${n}.mp4`));
+    const name = freeName(`${oldLayout(planPath) ? basename(videoFile, '.mp4') : demoName(planPath)}-captions`, n => join(folder, `${n}.mp4`));
     outFile = join(folder, `${name}.mp4`);
   }
   const recorded = readTimeline(timeline);
   if (recorded.edited)
-    log(`Warning: ${shown(timelineFile)} was changed, and polish ignores what was added to it. Put captions and pauses in the plan: ${shown(planPath)}.`);
+    log(`Warning: ${shown(timelineFile)} was changed, and Stand-in ignores what was added to it. Put captions and pauses in the plan: ${shown(planPath)}.`);
   const work = polishPlan(plan, recorded.steps);
   if (!work.matched && plan.steps.length)
-    log("None of the plan's steps match the recording, so captions go at the start and end. Replay the plan if it was rewritten.");
+    log("None of the plan's steps match the recording, so captions go at the start and end. Re-record it with effects if it was rewritten.");
   const {chromium} = await loadDeps();
   const chromePath = await findChrome(options.chrome ?? plan.chrome);
-  log(`Polishing ${shown(videoFile)} with ${shown(planPath)}`);
+  log(`Adding captions to ${shown(videoFile)} from ${shown(planPath)}`);
   const result = await polishVideo({chromium, chromePath, input: videoFile, output: outFile, plan, work});
   if (process.env.STAND_IN_DEBUG) log(JSON.stringify({runs: result.runs, captions: result.shownCaptions, work}));
   if (!result.retimed) log('The video has sound, so only captions were added; pauses keep their recorded length.');
   const extras = Object.entries(work.unmatched).map(([action, n]) => n > 1 ? `${action} ×${n}` : action);
-  if (extras.length) log(`Not in the recording, so these steps only happen when you replay: ${extras.join(', ')}.`);
-  const replayOnly = REPLAY_ONLY.filter(k => raw[k] !== undefined || (k === 'pauseAfter' && raw.steps.some(s => s?.pauseAfter != null)));
-  if (replayOnly.length) log(`Polish leaves these to replay: ${replayOnly.join(', ')}.`);
-  log(`Your polished video is ready: ${outFile} (${clock(result.after)})`);
+  if (extras.length) log(`Not in the recording, so these steps only happen when you re-record with effects: ${extras.join(', ')}.`);
+  const effectsOnly = EFFECTS_ONLY.filter(k => raw[k] !== undefined || (k === 'pauseAfter' && raw.steps.some(s => s?.pauseAfter != null)));
+  if (effectsOnly.length) log(`These settings only apply when you re-record with effects: ${effectsOnly.join(', ')}.`);
+  log(`Your video with captions is ready: ${outFile} (${clock(result.after)})`);
   await writeResult({ok: true, video: outFile, plan: planPath});
 }
 
@@ -3042,14 +3044,15 @@ async function quickMain() {
   if (options.debug) process.env.STAND_IN_DEBUG = '1';
   if (options.help || !positionals.length) {
     console.log(`Usage:
-  stand-in <website>                          Record a video and save an editable replay plan
-  stand-in replay <plan.json> [--rehearse]    Replay the plan, optionally without recording
-  stand-in polish <plan.json>                 Add the plan's captions and pauses to the video you recorded
+  stand-in <website>                          Record a video, and save a plan you can edit
+  stand-in captions <plan.json>               Add the plan's captions and pauses to the original video
+  stand-in effects <plan.json> [--rehearse]   Re-record the demo with the plan's effects (--rehearse: try
+                                              it without recording)
 
 Options:
-  --output VIDEO.mp4     Where to save the video (default: stand-in/<site>-<date>-<time>/…-recording.mp4)
+  --output VIDEO.mp4     Where to save the video (default: stand-in/<site>-<date>-<time>/…-original.mp4)
   --av1                  Keep Chrome's original AV1 video instead of converting it to H.264
-  --confirm-signed-in    Replay without asking first (the plan can act as you on signed-in sites)
+  --confirm-signed-in    Re-record without asking first (the plan can act as you on signed-in sites)
   --chrome PATH          Use this Chrome (version ${MIN_CHROME} or newer)
   --debug                Show technical details when something goes wrong
 
@@ -3067,15 +3070,18 @@ Press Shift twice, quickly, in the page to start and stop recording, or press En
     }
   }
   await moveOldSessions();
-  if (positionals[0] === 'polish') {
-    if (positionals.length !== 2) throw new UserError('Use stand-in polish <plan.json>.');
+  // "polish" and "replay" are the names these had before.
+  if (positionals[0] === 'polish') positionals[0] = 'captions';
+  if (positionals[0] === 'replay') positionals[0] = 'effects';
+  if (positionals[0] === 'captions') {
+    if (positionals.length !== 2) throw new UserError('Use stand-in captions <plan.json>.');
     return polishMain(positionals[1], options);
   }
-  const replay = positionals[0] === 'replay';
+  const replay = positionals[0] === 'effects';
   if ((replay && positionals.length !== 2) || (!replay && positionals.length !== 1))
-    throw new UserError('Use stand-in <website URL> or stand-in replay <plan.json>.');
+    throw new UserError('Use stand-in <website URL>, stand-in captions <plan.json> or stand-in effects <plan.json>.');
   if (!replay && (options.rehearse || options.headless))
-    throw new UserError('Live recording requires visible Chrome; --rehearse is only for replay.');
+    throw new UserError('Live recording requires visible Chrome; --rehearse is only for re-recording with effects.');
   if (options.rehearse && options.output)
     throw new UserError('--output cannot be used with --rehearse.');
 
@@ -3084,11 +3090,11 @@ Press Shift twice, quickly, in the page to start and stop recording, or press En
     planPath = resolve(positionals[1]);
     let raw;
     try { raw = JSON.parse(await readFile(planPath, 'utf8')); } catch (error) {
-      throw new UserError(error.code === 'ENOENT' ? `There is no replay plan at ${planPath}.`
-        : `Couldn't read the replay plan ${shown(planPath)}: ${error.message}`);
+      throw new UserError(error.code === 'ENOENT' ? `There is no plan at ${planPath}.`
+        : `Couldn't read the plan ${shown(planPath)}: ${error.message}`);
     }
     if (!raw || typeof raw !== 'object' || Array.isArray(raw))
-      throw new UserError('The replay plan must be a JSON object.');
+      throw new UserError('The plan must be a JSON object.');
     const supported = new Set(['$schema', 'description', 'notes', 'url', 'steps', 'viewport', 'zoom', 'fps', 'audio',
       'pace', 'cursor', 'accent', 'cursorColor', 'cursorSize', 'clickEffect', 'captionSize', 'pauseAfter', 'constantFrameRate',
       'profileDir', 'signedIn', 'leadInMs', 'tailMs', 'timeout', 'chrome', 'overlay']);
@@ -3096,10 +3102,10 @@ Press Shift twice, quickly, in the page to start and stop recording, or press En
     if (unsupported.length)
       throw new UserError(`Unsupported plan fields: ${unsupported.join(', ')}. Older profile, setup, masking and private workflows were removed; existing files are unchanged.`);
     if (typeof raw.url !== 'string' || !Array.isArray(raw.steps))
-      throw new UserError('The replay plan must contain a URL and an array of steps.');
+      throw new UserError('The plan must contain a URL and an array of steps.');
     plan = normalisePlan(await loadPlan(planPath));
     if (plan.steps.some(s => [s.text, s.value, s.label].some(v => typeof v === 'string' && v.startsWith('SET-ME:'))))
-      throw new UserError('The plan contains uncaptured password input. Review it and replace SET-ME before replay.');
+      throw new UserError('The plan contains uncaptured password input. Review it and replace SET-ME before re-recording.');
     await confirmSignedInReplay(plan, await readFile(planPath, 'utf8'), options['confirm-signed-in'], planPath);
     plan.profileDir = movedProfile(plan.profileDir);
     if (plan.profileDir && !existsSync(plan.profileDir))
@@ -3107,7 +3113,7 @@ Press Shift twice, quickly, in the page to start and stop recording, or press En
     if (options.output) videoPath = resolve(options.output);
     else {
       const folder = videoFolder(planPath);
-      const name = freeName(`${oldLayout(planPath) ? basename(planPath, '.json') : demoName(planPath)}-replay`,
+      const name = freeName(`${oldLayout(planPath) ? basename(planPath, '.json') : demoName(planPath)}-effects`,
         n => join(folder, `${n}.mp4`), n => join(folder, `${n}-incomplete.mp4`));
       videoPath = join(folder, `${name}.mp4`);
     }
@@ -3123,7 +3129,7 @@ Press Shift twice, quickly, in the page to start and stop recording, or press En
       throw new UserError(`"${positionals[0]}" isn't a complete website address. Enter one such as example.com.`);
     const name = freeName(`${siteName(url)}-${localStamp()}`, n => resolve(HOME, n));
     planPath = resolve(HOME, name, `${name}-plan.json`);
-    videoPath = resolve(options.output ?? join(HOME, name, `${name}-recording.mp4`));
+    videoPath = resolve(options.output ?? join(HOME, name, `${name}-original.mp4`));
     plan = normalisePlan({url: url.href, profileDir: resolve(HOME, '.sessions', 'stand-in')});
   }
   if (!/\.mp4$/i.test(videoPath)) throw new UserError('Video output must end in .mp4.');
@@ -3199,9 +3205,9 @@ Press Shift twice, quickly, in the page to start and stop recording, or press En
     if (plan.zoom && plan.zoom !== 1)
       await ctx.addInitScript(z => { const set = () => { if (document.documentElement) document.documentElement.style.zoom = z; };
         set(); document.addEventListener('DOMContentLoaded', set); }, String(plan.zoom));
-    page.on('dialog', d => { log(`Accepting browser ${d.type()} dialog during replay.`); d.accept().catch(e => log(`Dialog failed: ${e.message}`)); });
+    page.on('dialog', d => { log(`Accepting browser ${d.type()} dialog while re-recording.`); d.accept().catch(e => log(`Dialog failed: ${e.message}`)); });
     keepInOneTab(ctx, page, {active: () => !page.isClosed()});
-    log(`Replaying ${shown(planPath)} on ${plan.url}`);
+    log(`${options.rehearse ? 'Rehearsing' : 'Re-recording'} ${shown(planPath)} on ${plan.url}`);
     if (!options.rehearse) log(`The video will be saved in ${dirname(resolve(videoPath))}`);
     try {
       await page.goto(plan.url, {waitUntil: 'load', timeout: 45000});
@@ -3278,7 +3284,7 @@ Press Shift twice, quickly, in the page to start and stop recording, or press En
         const target = failure ? videoPath.replace(/\.mp4$/i, '-incomplete.mp4') : videoPath;
         if (target !== videoPath) await rename(videoPath, target);
         saved = {video: target, plan: planPath, incomplete: !!failure};
-      } else if (!failure) throw new Error('Chrome returned an empty replay recording.');
+      } else if (!failure) throw new Error('Chrome returned an empty video.');
     }
     if (options.rehearse && !failure) log('Rehearsal passed: every step worked.');
   } finally {
@@ -3288,9 +3294,9 @@ Press Shift twice, quickly, in the page to start and stop recording, or press En
     if (saved?.video && existsSync(saved.video)) {
       const {note: length, cuts} = await finishVideo({chromium, chromePath, file: saved.video, convert, trim: saved.trim});
       if (saved.timeline && saved.plan && existsSync(saved.plan))
-        await saveTimeline(saved.plan, saved.video, saved.timeline, cuts).catch(error => log(`Couldn't save the timeline for polishing: ${error.message}`));
+        await saveTimeline(saved.plan, saved.video, saved.timeline, cuts).catch(error => log(`Couldn't save the timeline for adding captions: ${error.message}`));
       // In full, so it can be found whatever folder the terminal is in.
-      if (saved.trim && saved.plan && existsSync(saved.plan)) log(`Replay plan: ${resolve(saved.plan)}`);
+      if (saved.trim && saved.plan && existsSync(saved.plan)) log(`Plan: ${resolve(saved.plan)}`);
       if (saved.incomplete) log(`Saved what was recorded before the problem: ${resolve(saved.video)}`);
       else log(`Your video is ready: ${resolve(saved.video)}${length}`);
       await writeResult({ok: !failure, video: saved.video, plan: saved.plan, error: failure?.message});

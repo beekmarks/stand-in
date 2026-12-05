@@ -1,6 +1,6 @@
 ---
 name: stand-in
-description: Record website demos manually or from a plain-English description, polish recorded videos with captions and pauses, and replay editable JSON plans.
+description: Record website demos manually or from a plain-English description, add captions to recorded videos, and re-record demos with effects (highlights, cursor, pace) from editable JSON plans.
 ---
 
 # Stand-in
@@ -43,20 +43,20 @@ are required. Do not write custom browser scripts or edit recorder internals whe
    correct. For a chat answer, use `{"action": "waitForStable", "around": <the question box's target>}`
    after the submitting step: it finds and follows the answer near the box (see "Waiting for chat answers"
    in the plan reference). Add captions or highlights only if requested. Do not invent credentials or put them in a plan.
-4. Record directly with `node "<absolute recorder path>" replay <plan.json>`. This runs the actions in
+4. Record directly with `node "<absolute recorder path>" effects <plan.json>`. This runs the actions in
    Chrome and saves a new MP4; no manual capture or rehearsal is needed for a straightforward request.
    The command reports the output path. Use `--rehearse` only if requested or needed to resolve a failure;
    rehearsals perform the actions too. Do not repeat state-changing actions without approval.
 5. For a signed-in site, reuse a saved Stand-in session only if appropriate: set `profileDir` relative to
    the plan: `../.sessions/stand-in` for a plan in its demo folder in `stand-in/`. If sign-in is needed,
    the person must complete it using the manual recording workflow; never sign in or solve MFA for them.
-   A session may expire or not be accepted by the site. Before **each** signed-in replay or rehearsal,
+   A session may expire or not be accepted by the site. Before **each** signed-in re-recording or rehearsal,
    explain the actions, get explicit approval, and only then pass `--confirm-signed-in`.
-6. Confirm the command succeeded and the reported video exists and is nonempty. The replay's output
+6. Confirm the command succeeded and the reported video exists and is nonempty. The command's output
    lists every step as it runs, so you can confirm each one ran; that proves the steps ran, not that the
    video looks the way the person wants. Don't claim to have reviewed the video. Report what you
-   verified, give the full video and plan paths, and ask the person to watch the video and say what to
-   change. The plan can be edited and replayed later.
+   verified, give the video as a link and the plan's full path (see "Always end by saying where the new
+   video is" below), and ask the person to watch the video and say what to change. The plan can be edited and the demo re-recorded later.
 
 ## Manual recording
 
@@ -67,26 +67,34 @@ are required. Do not write custom browser scripts or edit recorder internals whe
    does nothing, they can press Enter in the recorder's terminal instead, once to start and once to stop
    (only when the command runs in an interactive terminal they can type into). Wait for the
    command to finish; do not sign in, solve MFA, or bypass site protections for them.
-3. Report the MP4 path from **Your video is ready** and the JSON path from **Replay plan**. The
+3. Report the MP4 path from **Your video is ready** (it ends in `-original.mp4`) and the JSON path from
+   **Plan**. The
    MP4 is converted to H.264 so it plays everywhere; if the terminal says it kept the AV1 video, pass that
    on. The video captures everything visible in the
    tab; plans and the saved browser session may also contain sensitive information. Advise review before
    sharing, and use of video editing software for cleanup.
 4. To add captions or change pauses in a recorded video, edit the plan (see "Changing an existing plan")
-   and run `node "<absolute recorder path>" polish <plan.json>`. Polish works on the video already
-   recorded, without opening the site, so it needs no approval and can't be stopped by the site. It saves
-   `<video>-polished.mp4` beside the original.
-5. If asked to replay, review the plan with the person first. Use
-   `node "<absolute recorder path>" replay <plan.json>` to produce a new video; rehearse with
-   `--rehearse` only if requested or needed. Before each replay or rehearsal using a saved session,
-   get explicit approval and only then pass `--confirm-signed-in`. Plans may be edited with captions or
-   highlights; see the linked plan reference. Replays revisit the site and may fail if its state has changed. A failed
-   replay names the failing step and the reason; fix that step (target, `timeout`, or `"optional": true`)
-   rather than retrying blindly. The partial video is saved with `-incomplete` in its name.
+   and run `node "<absolute recorder path>" captions <plan.json>` (**Add Captions** in VS Code). It works
+   on the original video, without opening the site, so it needs no approval and can't be stopped by the
+   site. It saves `<demo>-captions.mp4` in the demo's folder.
+5. For effects (highlights, cursor, pace), or when the site has changed, review the plan with the person
+   first, then use `node "<absolute recorder path>" effects <plan.json>` (**Re-record with Effects** in
+   VS Code) to do the demo again and save `<demo>-effects.mp4`; rehearse with `--rehearse` only if
+   requested or needed. Before each re-recording or rehearsal using a saved session, get explicit
+   approval and only then pass `--confirm-signed-in`. Re-recording revisits the site and may fail if its
+   state has changed. A failed re-recording names the failing step and the reason; fix that step (target,
+   `timeout`, or `"optional": true`) rather than retrying blindly. The partial video is saved with
+   `-incomplete` in its name.
 
 For either workflow, the video captures everything visible in the tab; plans and browser sessions may
 also contain sensitive information. Advise review before sharing and use of video editing software for
-cleanup. Report network, site and replay failures rather than bypassing protections or claiming success.
+cleanup. Report network, site and re-recording failures rather than bypassing protections or claiming
+success. (`polish` and `replay` are older names for `captions` and `effects`, and still work.)
+
+If the person asks to delete videos or demos, point them to **Move to Trash** in the Stand-in sidebar
+(right-click a video or a demo), which they can undo from the Trash. Don't delete files in `stand-in/`
+yourself unless they ask you to, and then move them to the Trash rather than deleting them permanently
+if you can; never delete a demo's plan or timeline on its own.
 
 ## Changing an existing plan
 
@@ -94,15 +102,18 @@ People most often ask to change five things: the start, the timing, captions, th
 and the video's size. Do these by editing the demo's plan (`stand-in/<demo>/<demo>-plan.json`; older
 demos have theirs in `demos/`), not by recording again. Read the whole
 plan first. Keep its existing steps, targets, `url` and `profileDir`, and change only what was asked.
-When the person names no plan, use the newest demo folder in `stand-in/` and say which you chose. Never
-edit the demo's `-timeline.json` file; it is Stand-in's record of the video.
+When the person names no plan, use the newest demo folder in `stand-in/` and say which you chose. A
+request may name the demo's plan directly (`plan: stand-in/<demo>/<demo>-plan.json`, with the site
+and time, as the sidebar's **Ask Copilot** button writes it): use that plan. A request that names only a
+demo folder means `<demo>-plan.json` in that folder. Never edit the demo's
+`-timeline.json` file; it is Stand-in's record of the video.
 
-Then make the new video by **polishing** when you can: `polish` applies `leadInMs`, `tailMs`, `wait`
-steps, captions and `captionSize` to the video the person recorded, which always works. **Replay**
+Then make the new video with **`captions`** when you can: it applies `leadInMs`, `tailMs`, `wait` steps,
+captions and `captionSize` to the original video, which always works. Use **`effects`** (re-recording)
 only when the change needs it: highlights, added steps, `pauseAfter`, `pace`, cursor and click settings,
-`viewport` or `zoom`, or when polish says there is no recording for the plan (plans written by hand or
-by an older Stand-in). Both make a new video and keep the old one. If a change needs replay, say so
-before running it.
+`viewport` or `zoom`, or when `captions` says there is no original video for the plan (plans written by
+hand or by an older Stand-in). Both make a new video and keep the old ones. If a change needs a
+re-recording, say so before running it, since it opens Chrome and does the whole demo again on the site.
 
 **1. The start and the end.** Top-level `leadInMs` is how long the first page shows before the first
 step (default 3000). `tailMs` is how long the video runs on after the last step (default 1500).
@@ -118,12 +129,12 @@ step (default 3000). `tailMs` is how long the video runs on after the last step 
 - To linger at one point, insert `{"action": "wait", "ms": 2000}` after that step. Recorded plans
   already have `wait` steps with a `note` where the person paused: change their `ms` to lengthen or
   shorten those pauses; don't delete them unless asked. Waits and the start and end are the timing
-  changes polish makes; `pauseAfter` and `pace` need a replay.
+  changes `captions` makes; `pauseAfter` and `pace` need a re-recording.
 
 **3. Captions and highlights.**
 - A caption is a step of its own: `{"action": "caption", "text": "Search for a fund"}`. It appears just
   after the step before it and goes once the action after it is done (pointing, scrolling, waits and
-  optional steps on the way, and waiting for an answer after it, count as part of that action). Polish
+  optional steps on the way, and waiting for an answer after it, count as part of that action). `captions`
   holds the video still for a moment if there isn't time to read it.
 - For one caption that should stay up across several actions, add `"until": "next caption"`; it then
   stays, across page changes, until the next caption step, and `{"action": "caption", "text": null}`
@@ -135,7 +146,7 @@ step (default 3000). `tailMs` is how long the video runs on after the last step 
 - Keep captions short, one line of a few words, in the person's language. Write the text from what the
   step does (its target's name), and ask if the purpose isn't clear.
 - Top-level `captionSize` (default 34, at 1080p) makes all captions bigger or smaller.
-- A highlight (replay only) draws a box around something: `{"action": "highlight", "target": <target>, "ms": 1500}`
+- A highlight (re-recording only) draws a box around something: `{"action": "highlight", "target": <target>, "ms": 1500}`
   (default 1400 ms). Use the same kind of target as the plan's other steps; copy one if it already
   targets the thing.
 
@@ -148,19 +159,29 @@ the video size, and `zoom` (such as `1.25`) enlarges the page so small text is r
 page's layout. A narrower viewport or a larger zoom can turn a site's menu into a "hamburger" button
 and hide what a step clicks, so rehearse with approval, or warn the person, after changing them.
 
-Anything not covered here is in the plan reference. Before polishing or replaying, check that the plan still parses
+Anything not covered here is in the plan reference. Before adding captions or re-recording, check that the plan still parses
 as JSON (for example with `node -e "JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8'))" <plan>`).
 Tell the person what you changed, and where in the plan. Editing a plan that uses a saved session
 doesn't change the rule above: explain the actions, get approval, and only then pass
-`--confirm-signed-in`. After a replay, confirm from its output that every step ran, including each
-caption and highlight. After a polish, pass on anything its output says it left to replay. Then ask the person to watch the video and judge whether it looks right; don't
+`--confirm-signed-in`. After a re-recording, confirm from its output that every step ran, including each
+caption and highlight. After `captions`, pass on anything its output says only applies when re-recording
+with effects. Then ask the person to watch the video and judge whether it looks right; don't
 claim to have checked that yourself.
+
+**Always end by saying where the new video is.** Take its full path from the recorder's "is ready" line
+(`Your video is ready: …`, or `Your video with captions is ready: …`) and give it as a Markdown link
+that opens it, with spaces written as `%20`, for example
+[fidelity.com-2026-11-29-09-41-captions.mp4](file:///Users/me/Movies/stand-in/fidelity.com-2026-11-29-09-41/fidelity.com-2026-11-29-09-41-captions.mp4).
+Say what it is (with captions, with effects, or the original). With the Stand-in extension, it also
+opens in VS Code by itself and is listed under its demo in the Stand-in sidebar (the Stand-in icon on
+the left of VS Code). Do this for
+every video you make, and if a run was cut short, link the `-incomplete` video and say so.
 
 ## When something doesn't work
 
 Stand-in handles many site quirks, but a site it hasn't met can still do something it doesn't handle. When
-a recording, a plan or a replay goes wrong, find out what happened before changing anything: read the
-recorder's message (a failed replay names the step and the reason), the plan step, and the page or video
+a recording, a plan or a re-recording goes wrong, find out what happened before changing anything: read
+the recorder's message (a failed re-recording names the step and the reason), the plan step, and the page or video
 if you can see them. Then tell the person which of these it is:
 
 - **The site.** It blocks automated browsers or shows a bot check; it changed since the recording (content
@@ -171,8 +192,8 @@ if you can see them. Then tell the person which of these it is:
   doesn't matter should be `"optional": true`. Fix the step using the plan reference, and rehearse only
   with approval.
 - **Stand-in itself.** It recorded the wrong thing or missed a step (such as pointing at a menu that the
-  plan leaves out), the shortcut didn't respond, it hung or crashed, it saved a broken video, or replay
-  acted on the wrong element. Don't work around it with your own browser scripts or by editing the
+  plan leaves out), the shortcut didn't respond, it hung or crashed, it saved a broken video, or a
+  re-recording acted on the wrong element. Don't work around it with your own browser scripts or by editing the
   recorder.
 
 For a problem with Stand-in itself, say plainly that it looks like a gap in Stand-in, and write a short

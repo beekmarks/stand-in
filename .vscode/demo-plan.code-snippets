@@ -11,7 +11,7 @@
       "  ]",
       "}"
     ],
-    "description": "Skeleton for a new demo plan in demos/<folder>/"
+    "description": "Skeleton for a new plan: stand-in/<demo>/<demo>-plan.json"
   },
   "Demo: ask the Assistant": {
     "scope": "json,jsonc", "prefix": "demo-ask",
@@ -54,7 +54,7 @@
   "Demo: caption": {
     "scope": "json,jsonc", "prefix": "demo-caption",
     "body": ["{\"action\": \"caption\", \"text\": \"${1:New: feature name}\"}"],
-    "description": "Show a caption bar (text: null hides it)"
+    "description": "Show a caption; it goes once the action after it is done (add \"until\": \"next caption\" to keep it)"
   },
   "Demo: highlight": {
     "scope": "json,jsonc", "prefix": "demo-highlight",

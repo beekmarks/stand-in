@@ -3,7 +3,7 @@
   "tasks": [
     {
       "label": "Demo: Set up recorder (one-time)",
-      "detail": "Install recorder dependencies after installing Node.js 24.11 or newer",
+      "detail": "Install recorder dependencies after installing Node.js 22 or newer",
       "type": "process",
       "command": "npm",
       "args": ["ci", "--no-audit", "--no-fund"],
@@ -21,11 +21,21 @@
       "presentation": {"reveal": "always", "panel": "dedicated", "clear": true}
     },
     {
-      "label": "Demo: Replay open plan",
-      "detail": "Open a demo JSON first. Replay may change real data and may ask for confirmation.",
+      "label": "Demo: Add captions from open plan",
+      "detail": "Open a demo's plan first. Adds its captions and pauses to the original video, without visiting the site.",
       "type": "process",
       "command": "node",
-      "args": ["${workspaceFolder}/tools/recorder/record.mjs", "replay", "${file}"],
+      "args": ["${workspaceFolder}/tools/recorder/record.mjs", "captions", "${file}"],
+      "options": {"cwd": "${workspaceFolder}"},
+      "problemMatcher": [],
+      "presentation": {"reveal": "always", "panel": "dedicated", "clear": true}
+    },
+    {
+      "label": "Demo: Re-record open plan with effects",
+      "detail": "Open a demo's plan first. Does the demo again on the site; may change real data and may ask for confirmation.",
+      "type": "process",
+      "command": "node",
+      "args": ["${workspaceFolder}/tools/recorder/record.mjs", "effects", "${file}"],
       "options": {"cwd": "${workspaceFolder}"},
       "problemMatcher": [],
       "presentation": {"reveal": "always", "panel": "dedicated", "clear": true}

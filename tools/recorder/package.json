@@ -2,7 +2,7 @@
   "name": "stand-in",
   "version": "0.1.0",
   "private": true,
-  "description": "Quick website demo recordings with editable replay plans",
+  "description": "Quick website demo recordings you can caption and re-record with effects",
   "type": "module",
   "engines": {"node": ">=22"},
   "bin": {"stand-in": "record.mjs"},

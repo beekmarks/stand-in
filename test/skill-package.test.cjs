@@ -57,7 +57,7 @@ test('standalone skill archive contains working, self-contained recorder resourc
     assert.doesNotMatch(skill, /\.\.\/\.\.\/\.\.\//);
     const cwd = path.join(temp, 'stand-in/recorder');
     assert.match(execFileSync(process.execPath, ['record.mjs', '--help'], {cwd, encoding: 'utf8'}),
-      /stand-in replay/);
+      /stand-in effects/);
     execFileSync(process.execPath, ['--input-type=module', '-e',
       "await import('playwright-core'); await import('mediabunny')"], {cwd});
   } finally {
@@ -65,7 +65,7 @@ test('standalone skill archive contains working, self-contained recorder resourc
   }
 });
 
-test('extracted skill records a replay without the source repository',
+test('extracted skill re-records a demo without the source repository',
   {skip: process.env.RUN_SKILL_RECORDING_TEST !== '1', timeout: 60000}, async () => {
     const temp = await mkdtemp(path.join(tmpdir(), 'stand-in-skill-recording-'));
     let clicks = 0;
@@ -91,7 +91,7 @@ test('extracted skill records a replay without the source repository',
         steps: [{action: 'click', target: {role: 'button', name: 'Show result'}, pauseAfter: 1000}],
       }));
       await promisify(execFile)(process.execPath, [
-        path.join(temp, 'stand-in/recorder/record.mjs'), 'replay', plan, '--headless', '--output', video,
+        path.join(temp, 'stand-in/recorder/record.mjs'), 'effects', plan, '--headless', '--output', video,
       ], {cwd: temp, timeout: 55000});
       assert.equal(clicks, 1);
       assert.ok((await stat(video)).size > 1000);

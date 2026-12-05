@@ -453,11 +453,11 @@ async function checkOneSite(site, kind, {out, headless}, running) {
     const code = await withTimeout(live.exited, 30000, 'the recorder exiting');
     r.finishedAfterStop = (Date.now() - stoppedAt) / 1000;
     if (code !== 0) r.problems.push({type: 'recorder error', detail: /ERROR: ([^\n]*)/.exec(live.output)?.[1] ?? `exited ${code}`});
-    // stand-in/<demo>/<demo>-recording.mp4 and <demo>-plan.json
+    // stand-in/<demo>/<demo>-original.mp4 and <demo>-plan.json
     const [demo] = (await readdir(join(cwd, 'stand-in')).catch(() => [])).filter(f => !f.startsWith('.'));
     demoFolder = demo ? join(cwd, 'stand-in', demo) : null;
     const files = demoFolder ? await readdir(demoFolder).catch(() => []) : [];
-    const video = files.find(f => f.endsWith('-recording.mp4')), planFile = files.find(f => f.endsWith('-plan.json'));
+    const video = files.find(f => f.endsWith('-original.mp4')), planFile = files.find(f => f.endsWith('-plan.json'));
     if (!video) r.problems.push({type: 'no video', detail: 'no video file was saved'});
     else {
       const bytes = await readFile(join(demoFolder, video));
@@ -485,7 +485,7 @@ async function checkOneSite(site, kind, {out, headless}, running) {
         {action: 'waitFor', url: `${end.origin}${end.pathname}**`, timeout: 15000, note: 'site sweep: same page as the recording'}]};
       const checkPath = join(demoFolder, 'sweep-check-plan.json');
       await writeFile(checkPath, JSON.stringify(check, null, 2));
-      const replay = run(['replay', checkPath, '--rehearse', '--confirm-signed-in', ...(headless ? ['--headless'] : [])], cwd);
+      const replay = run(['effects', checkPath, '--rehearse', '--confirm-signed-in', ...(headless ? ['--headless'] : [])], cwd);
       running.replay = replay.child;
       const replayCode = await withTimeout(replay.exited, 300000, 'the replay').catch(error => { replay.child.kill('SIGKILL'); r.replayError = error.message; return -1; });
       r.replayOutput = replay.output;

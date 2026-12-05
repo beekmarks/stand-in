@@ -55,7 +55,8 @@ and press **Enter** to start (Chrome comes to the front), then click back in the
 ## I can't find my video or plan
 
 Choose **Show in Folder** in the "Your video is ready" message. Or open **View > Terminal** in VS Code and
-look for the paths after **Replay plan** and **Your video is ready**.
+look for the paths after **Plan** and **Your video is ready**. The Stand-in sidebar (its icon is in the
+bar on the left of VS Code) lists every demo, newest first.
 They're in the **stand-in** folder, in the workspace folder or the folder you chose (or **Movies**
 when no folder was open), in a folder for the demo named after the site and when you recorded it.
 Demos recorded before the **stand-in** folder existed are in **recordings** and **demos**. If the terminal reports an error, don't assume both files were saved: a video may have been
@@ -65,19 +66,27 @@ If the tab or Chrome was closed, or you pressed Ctrl+C, before stopping, the vid
 still saved and the terminal says so. Only a recording stopped within its first few seconds can be too
 short to save.
 
+## How do I delete a video or a demo?
+
+In the Stand-in sidebar, right-click the video, or the demo to delete it with all its videos and its
+plan, and choose **Move to Trash**. To delete several, select them and press **Cmd+Backspace**
+(**Delete** on Windows and Linux). Stand-in asks first, and you can put them back from the Trash. You
+can also delete the files and folders in `stand-in/` yourself. Deleting a demo's original video means
+captions can no longer be added to it; re-recording with effects still works.
+
 ## My video is shorter than my recording
 
 That's on purpose: pauses where nothing on screen changed are shortened to at most 3 seconds, and the
 time before your first action and after your last is trimmed. The terminal shows the before and after
 length. Anything that moves is kept, so to hold a moment longer, keep the pointer moving, or raise the
-`ms` of the plan's `wait` step there and choose **Stand-in: Polish Video**. Replays keep their timing
+`ms` of the plan's `wait` step there and choose **Add Captions**. Re-recordings keep their timing
 exactly.
 
-## Polish says there is no recording to polish
+## Add Captions says there is no original video
 
-Polish needs the video the plan came from and the demo's `-timeline.json` file, both in the demo's
+Add Captions needs the video the plan came from and the demo's `-timeline.json` file, both in the demo's
 folder. Plans written by hand, recorded by an earlier version of Stand-in, or whose video was moved or
-renamed, can't be polished; replay them instead. If you move a demo, move its whole folder and keep the
+renamed, can't have captions added; re-record them with effects instead (captions are included). If you move a demo, move its whole folder and keep the
 file names as they are.
 
 ## The video won't play
@@ -88,38 +97,48 @@ AV1 plays in Chrome, Edge, Firefox, VLC and Macs with Apple silicon M3 or newer,
 Intel Macs or some editors. Drag the file into a Chrome window to watch it, or convert it with a tool such
 as HandBrake.
 
-## Replay asks for confirmation or fails
+## Add Captions or Re-record with Effects says there's nothing to add
 
-Replay runs the plan's actions on the website again; it is not a video player. Those actions can change
-real data, because replay uses your saved browser session. A plan you recorded replays without asking,
+The plan has no captions (for Add Captions), or no highlights, cursor, pace or other effects (for
+Re-record with Effects). Choose **Ask Copilot** and say what you want, or choose **Edit Plan** and add
+them yourself (see the [plan reference](plan-format.md)). If the website has changed and you only want
+a fresh recording, choose **Re-record Anyway**.
+
+## Re-record with Effects asks for confirmation or fails
+
+Re-recording runs the plan's actions on the website again; it is not a video player. Those actions can
+change real data, because it uses your saved browser session. A plan you recorded is re-recorded
+without asking,
 even after you edit it. When Stand-in didn't record it here (a plan from someone else, or one moved to
 another folder), the terminal asks once: review the JSON plan, then type **y** and press Enter only if
 you approve.
 
-If a page, selector, or signed-in session has changed, replay may fail. The terminal says which step
+If a page, selector, or signed-in session has changed, re-recording may fail. The terminal says which step
 failed and why, and saves the video up to that point with `-incomplete` in its name. Sign in during a new
 recording if the session expired, or edit that step in the plan: change its `target`, give it a longer
-`timeout`, or add `"optional": true` so replay skips it when it is missing. To check the steps quickly
-without making a video, run the replay from the command line with `--rehearse`. Some preparation done before
-the original recording may also need to be repeated. Your original MP4 is not modified by replay.
+`timeout`, or add `"optional": true` so it's skipped when it is missing. Copilot can make these fixes
+for you: tell it which step failed. To check the steps quickly without making a video, run
+`stand-in effects <plan> --rehearse` from the command line. Some preparation done before the original
+recording may also need to be repeated. Your original MP4 is never modified.
 
-If the step clicks a link in a menu that opens when you point at a nav item, replay opens the menu itself.
+If the step clicks a link in a menu that opens when you point at a nav item, Stand-in opens the menu itself.
 If it can't find the nav item, add a step just before it that points at the item, for example
 `{"action": "hover", "target": {"role": "link", "name": "Planning & Advice"}}`.
 
-## Replay fails on a site that worked when I recorded it
+## Re-recording fails on a site that worked when I recorded it
 
 The site probably changed between visits, or noticed that a program is controlling the browser:
 
 - **It showed a security check** ("Just a moment…", "Verify you are human", a slider or "Press & Hold").
-  Look at the end of the `-incomplete` video. A replay can't pass these checks, and Stand-in doesn't
-  try. Wait a while and replay again, or record again by hand.
-- **It looked different the second time.** Replay reuses your browser session, so the site sees a
+  Look at the end of the `-incomplete` video. A re-recording can't pass these checks, and Stand-in
+  doesn't try. Wait a while and try again, or record again by hand. Add Captions still works on what
+  you recorded.
+- **It looked different the second time.** Re-recording reuses your browser session, so the site sees a
   returning visitor. It may show another home page, or keep a language or region you chose during the
   recording. Change the step to something on the page it shows now, or record again.
 - **What you clicked was gone.** Headlines, reviews, offers and ads change from visit to visit. Edit
   the step to click something lasting, such as a menu or a section link, or mark it `"optional": true`.
-- **It wanted you to sign in.** Sign in during a new recording so the session is saved, then replay.
+- **It wanted you to sign in.** Sign in during a new recording so the session is saved, then re-record.
 
 Before asking an assistant to make a demo of a new site, record a short one by hand. You'll see
 quickly whether the site works with Stand-in at all.

@@ -197,16 +197,16 @@ async function checkSite(name, site, {headless, out}) {
     const code = await live.exited;
     mark('video ready');
     if (code !== 0) throw new Error(`recorder exited with ${code}`);
-    // stand-in/<demo>/<demo>-recording.mp4 and <demo>-plan.json
+    // stand-in/<demo>/<demo>-original.mp4 and <demo>-plan.json
     const [demo] = (await readdir(join(cwd, 'stand-in'))).filter(f => !f.startsWith('.'));
-    const video = `${demo}-recording.mp4`, plan = `${demo}-plan.json`;
+    const video = `${demo}-original.mp4`, plan = `${demo}-plan.json`;
     const bytes = await readFile(join(cwd, 'stand-in', demo, video));
     result.video = {file: join(name, 'stand-in', demo, video), mb: +(bytes.length / 1e6).toFixed(1), h264: bytes.includes('avcC')};
     result.length = /Your video is ready: \S+ \(([^)]*)\)/.exec(live.output)?.[1] ?? '';
     result.plan = join(name, 'stand-in', demo, plan);
     result.ok = result.video.h264;
     // The plan should replay too.
-    const replay = run(['replay', join(cwd, 'stand-in', demo, plan), ...(headless ? ['--headless'] : [])], cwd);
+    const replay = run(['effects', join(cwd, 'stand-in', demo, plan), ...(headless ? ['--headless'] : [])], cwd);
     const replayCode = await replay.exited;
     mark('replay done');
     result.replay = replayCode === 0 ? 'ok' : (/ERROR: ([^\n]*)/.exec(replay.output)?.[1] ?? `exited ${replayCode}`);

@@ -1,11 +1,11 @@
 {
-  // Autocomplete, hover docs and validation for replay plans.
+  // Autocomplete, hover docs and validation for plans.
   "json.schemas": [
     {
-      "fileMatch": ["/demos/**/*.json"],
+      "fileMatch": ["/stand-in/**/*-plan.json", "/demos/**/*.json", "/examples/*.json"],
       "url": "./tools/recorder/plan.schema.json"
     }
   ],
-  "files.exclude": {".sessions": true, "tools/recorder/node_modules": true},
-  "search.exclude": {".runs": true, "recordings": true, "examples": true}
+  "files.exclude": {"stand-in/.sessions": true, ".sessions": true, "tools/recorder/node_modules": true},
+  "search.exclude": {".runs": true, "stand-in": true, "recordings": true, "examples": true}
 }

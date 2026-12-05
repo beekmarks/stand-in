@@ -7,7 +7,7 @@ finished MP4, with no editing, exporting or converting.
 ![An example video: a caption appears, a link is highlighted, a question is typed into a chat assistant, and the answer appears](docs/demo.gif)
 
 *An example video made with Stand-in, showing a chat assistant on a made-up website (sped up 1.5×). The
-captions and highlights were added afterwards; see [Polish it, or make it again](#polish-it-or-make-it-again).*
+captions and highlights were added afterwards; see [Add captions and effects](#add-captions-and-effects).*
 
 ## What you get
 
@@ -21,19 +21,30 @@ Every time you stop recording, Stand-in gives you:
   the pointer, pages loading, an answer appearing.
 - **Even if something goes wrong.** The video is saved while you record. If you close the tab or Chrome,
   press Ctrl+C, or Chrome crashes before you stop, you still get everything up to that moment.
-- **A record of your steps, so you can make the video again.** Stand-in also saves a list of the
-  clicks and typing in your demo, called a replay plan, next to the video. Add captions to it and
-  Stand-in puts them in your video, without visiting the site again. Or it can repeat those steps and
-  record a fresh video, for example after the website changes. See
-  [Polish it, or make it again](#polish-it-or-make-it-again).
+- **Captions and effects afterwards, without a retake.** Stand-in also saves a list of the clicks and
+  typing in your demo, called its plan, next to the video. Ask Copilot to add captions to it, or add
+  them yourself, and Stand-in puts them in your video without visiting the site again. For highlights,
+  a different cursor or pace, or after the website changes, it can do the demo again and record it
+  with those effects. See [Add captions and effects](#add-captions-and-effects).
 
 ## How it works
 
 1. In VS Code, choose **Stand-in: Record Website** and enter an address, such as `wikipedia.org`.
 2. Chrome opens the site. Sign in or get the page ready, then press **Shift twice**, quickly. The
    tab's title shows a red dot and a timer (● 0:12) while you record.
-3. Do your demo and press **Shift twice** again. Chrome closes, and VS Code says
-   **Your video is ready**. Choose **Open Video**.
+3. Do your demo and press **Shift twice** again. Chrome closes, and a few seconds later the video
+   opens in VS Code, ready to watch.
+
+Or click the **Stand-in** icon in the bar on the left of VS Code. Before your first demo, its sidebar
+shows these steps and a **Record a website** button; after that, **Record a website…** is at the top and your demos are
+underneath, newest first. Open a demo to play its videos (each shows its length, and the newest is in
+bold) or edit its plan, and use the buttons beside it to **Ask Copilot**, **Add Captions**,
+**Re-record with Effects** or **Show in Folder**. Each new video is selected there as soon as it's
+made. While Stand-in is recording, adding captions or re-recording, the top line shows what it's
+doing, with a timer and a **Stop** button that saves what has been made so far. To clear out videos or
+whole demos you don't need, select them and press **Cmd+Backspace** (**Delete** on Windows and Linux),
+or right-click and choose **Move to Trash**. Stand-in asks first, and you can put them back from the
+Trash. The **?** at the top of the sidebar brings you back to these steps.
 
 That's all there is to it. Shift on its own doesn't type anything, so it never gets in the way of your
 demo, and typing capital letters won't set it off. If pressing Shift twice does nothing, click the
@@ -68,11 +79,11 @@ when you recorded it, and every file in it starts with that name and ends with w
 ```
 stand-in/
   fidelity.com-2026-11-28-14-11/
-    fidelity.com-2026-11-28-14-11-recording.mp4   the video you recorded
-    fidelity.com-2026-11-28-14-11-plan.json       the replay plan: the file you edit
-    fidelity.com-2026-11-28-14-11-timeline.json   Stand-in's notes for polishing; don't edit
-    fidelity.com-2026-11-28-14-11-polished.mp4    made by Polish
-    fidelity.com-2026-11-28-14-11-replay.mp4      made by Replay
+    fidelity.com-2026-11-28-14-11-original.mp4    the video you recorded
+    fidelity.com-2026-11-28-14-11-plan.json       the plan: the file you (or Copilot) edit
+    fidelity.com-2026-11-28-14-11-timeline.json   Stand-in's notes for adding captions; don't edit
+    fidelity.com-2026-11-28-14-11-captions.mp4    made by Add Captions
+    fidelity.com-2026-11-28-14-11-effects.mp4     made by Re-record with Effects
   .sessions/                                      your browser sign-ins (hidden)
 ```
 
@@ -88,8 +99,9 @@ recorded, as going to that page. Pause whenever you like, because long pauses ar
 
 **When you stop.** Chrome closes and the video is ready a few seconds later, roughly a quarter of the
 recording's length on a typical laptop. The terminal shows its length, such as
-`(0:48; pauses shortened from 1:12)`, and VS Code offers **Open Video**, **Show in Folder** and
-**Open Replay Plan**.
+`(0:48; pauses shortened from 1:12)`. The video opens in a VS Code tab and is selected in the
+sidebar, and a message gives its full location, with **Show in Folder**, **Open Plan** and **Open in
+Video Player** (your computer's own player, for full screen).
 
 **If something goes wrong.** You get one plain sentence saying what happened and what to do, not a
 technical error. A recording that ends early is still saved. A recording stopped in its first few
@@ -100,29 +112,42 @@ seconds may be too short to save. See [Troubleshooting](docs/recipes.md) for mor
 Stand-in records everything visible in the tab, including account details, and doesn't blur anything.
 Watch the video first, and use a video editor to remove anything you don't want shown.
 
-The replay plan can contain page addresses and text you typed (password fields are left out). The
+The plan can contain page addresses and text you typed (password fields are left out). The
 hidden **stand-in/.sessions** folder holds your browser session, including sign-in cookies. Keep both
 private, and don't commit the **stand-in** folder to version control without checking.
 
-## Polish it, or make it again
+## Add captions and effects
 
-Both start from the replay plan, and both make a new video, leaving the one you recorded as it is.
+Every demo has a plan: the list of your clicks and typing, in `…-plan.json` beside the video. Change the
+plan, and Stand-in makes a new video from it. The video you recorded always stays as it was.
 
-- **Polish** adds captions to the video you recorded and sets how long it pauses. It doesn't visit the
-  site again, so it works every time, even on sites that [push back](#sites-that-push-back). Start here.
-- **Replay** visits the site again, does what you did, and records a fresh video. Use it when the site
-  has changed, or for what polish can't do: highlights, a different cursor, or another video size.
+- **Add Captions** puts the plan's captions, and its pauses, into the video you recorded. It doesn't
+  visit the site again, so it works every time, even on sites that [push back](#sites-that-push-back).
+  Start here.
+- **Re-record with Effects** opens Chrome and does your demo again on the website, recording it with
+  the plan's effects: highlights, the cursor and click rings, the pace, and the video's size. Use it for
+  those, or when the website has changed since you recorded.
 
-### Polish
+**The easy way: ask Copilot.** Click the Copilot button beside a demo in the Stand-in sidebar. Copilot
+Chat opens in agent mode with a request already typed, such as *"/stand-in Change my fidelity.com demo
+from Nov 29 9:41 (plan: stand-in/…/…-plan.json): "*. The `/stand-in` at the start makes Copilot use the
+Stand-in skill, and the plan tells it which demo you mean. Finish the sentence in your own words (*"add
+a caption before each step"*, *"highlight the Search button and slow it down a little"*) and send it.
+Copilot edits the plan and makes the video. When it's done, Copilot links to the new video, and it
+opens in VS Code, selected under its demo in the sidebar. You can type
+`/stand-in` yourself at the start of any request, too.
+If you choose **Add Captions** or **Re-record with Effects** on a demo that has nothing for them to add
+yet, Stand-in offers **Ask Copilot** too.
 
-1. Choose **Open Replay Plan** in the "Your video is ready" message, or open the demo's `-plan.json`
-   file in **stand-in**.
-2. Add captions and change pauses (see [the five things people change most](#the-five-things-people-change-most)).
-3. Choose **Stand-in: Polish Video**. The plan that's open in the editor is used straight away. VS Code
-   says **Your video is ready** when it's done, for example
-   `wikipedia.org-2026-11-22-14-05-polished.mp4`, in the demo's folder.
+**By hand.** Open the plan (**Open Plan** in the "Your video is ready" message, or **Plan** in the
+sidebar), change it as described in [the five things people change most](#the-five-things-people-change-most),
+save it, and choose the button. Everything is also on the [command line](#other-ways-to-use-stand-in).
 
-What polish does:
+### Add Captions
+
+Choose **Add Captions** beside the demo, or **Stand-in: Add Captions** in the Command Palette with the
+plan open. A few seconds later the new video opens in VS Code, for example
+`wikipedia.org-2026-11-22-14-05-captions.mp4`, in the demo's folder.
 
 - **Captions appear where you put them.** A caption shows just after the step before it and goes once
   the action after it is done. If there isn't time to read it before that action, the video holds still
@@ -131,48 +156,47 @@ What polish does:
   last for `tailMs`. Wherever the plan has a `wait`, the screen holds still for its `ms`, so recorded
   pauses become one second unless you raise them. Everything that moves, such as a page loading or an
   answer appearing, is kept as you recorded it.
-- **The rest is for replay.** Highlights, steps you added, `pace`, `pauseAfter` and cursor settings only
-  take effect when you replay; polish lists any it left out. A video recorded with sound gets captions,
-  but its pauses stay as they are.
+- **The rest needs a re-recording.** Highlights, steps you added, `pace`, `pauseAfter` and cursor
+  settings only take effect when you re-record with effects; Stand-in lists any it left out. A video
+  recorded with sound gets captions, but its pauses stay as they are.
 
-Polish needs the recording the plan came from, and the `-timeline.json` file Stand-in saves next to
-it. Plans written by hand, or from an earlier version of Stand-in, can only be replayed.
+Add Captions needs the original video and the `-timeline.json` file Stand-in saves next to it. Plans
+written by hand, or from an earlier version of Stand-in, can only be re-recorded.
 
-### Replay
+### Re-record with Effects
 
-1. Open the plan, as for polish.
-2. Choose **Stand-in: Replay Plan**. The plan that's open in the editor replays straight away.
-3. Each step is listed in the terminal as it runs. VS Code says **Your video is ready** when it's done,
-   for example `wikipedia.org-2026-11-22-14-05-replay.mp4`, in the demo's folder.
-
-What to expect from replay:
+Choose **Re-record with Effects** beside the demo, or **Stand-in: Re-record with Effects** in the
+Command Palette with the plan open. Chrome opens and does the demo; each step is listed in the
+terminal as it runs. When it's done, the new video opens in VS Code, for example
+`wikipedia.org-2026-11-22-14-05-effects.mp4`, in the demo's folder.
 
 - **It starts calmly and moves briskly.** The first page shows for three seconds before anything
-  happens. After that, wherever you paused, the replay pauses for one second. Waits for pages, and for
-  chat assistants to finish answering, last as long as they need.
+  happens. After that, wherever you paused, it pauses for one second. Waits for pages, and for chat
+  assistants to finish answering, last as long as they need.
 - **It shows what you pointed at.** Resting the pointer on something that opens a menu or shows a tip,
-  without clicking, is a step too, and the replay holds it there for a second.
+  without clicking, is a step too, and it's held there for a second.
 - **It copes with sites that change a little.** Pop-ups and cookie notices you closed are skipped if
   they don't appear again. Counts and other numbers in link names can change.
-- **It tells you exactly what to fix.** If a step can't be done, the replay stops and names the step
-  and the reason, such as "Couldn't find the link “Pricing” on the page within 10 seconds." The video
-  up to that point is saved with `-incomplete` in its name. Edit that step and replay again.
-- **It asks before acting as you, when needed.** Replays use your saved session, so they can make real
-  changes on signed-in sites. A plan you recorded replays without asking, however much you edit it. One
-  Stand-in didn't record here, such as a plan from a colleague, is shown to you once: type **y** in the
-  terminal only if you approve its actions.
+- **It tells you exactly what to fix.** If a step can't be done, it stops and names the step and the
+  reason, such as "Couldn't find the link “Pricing” on the page within 10 seconds." The video up to
+  that point is saved with `-incomplete` in its name. Fix that step (or ask Copilot to) and try again.
+- **It asks before acting as you, when needed.** Re-recording uses your saved session, so it can make
+  real changes on signed-in sites. A plan you recorded is re-recorded without asking, however much you
+  edit it. One Stand-in didn't record here, such as a plan from a colleague, is shown to you once: type
+  **y** in the terminal only if you approve its actions.
 
 ### The five things people change most
 
-Open the plan (**Open Replay Plan**), change it, and polish or replay. Settings go at the top of the
-plan, next to `"url"`; captions go in its `"steps"`. Polish uses the lead-in, ending, waits, captions
-and caption size; replay uses everything.
+Copilot knows all of these, so you can simply ask for them. To make them by hand, open the plan,
+change it, save it, and choose **Add Captions** or **Re-record with Effects**. Settings go at the top of
+the plan, next to `"url"`; captions go in its `"steps"`. Add Captions uses the lead-in, ending, waits,
+captions and caption size; Re-record with Effects uses everything.
 
 1. **How long the first page shows.** `"leadInMs": 3000` is three seconds before the first action.
    `"tailMs": 1500` is how long the video runs on after the last one.
 2. **The time between actions.** `"pauseAfter": 1000` pauses a second after every step (each step can
    also have its own `"pauseAfter"`). `"pace": "relaxed"` or `"brisk"` slows down or speeds up the
-   whole replay, cursor included. To linger at one point, add a step such as
+   whole re-recording, cursor included. To linger at one point, add a step such as
    `{"action": "wait", "ms": 2000}`.
 3. **Captions.** Add `{"action": "caption", "text": "Search for a fund"}` before the step it describes;
    it goes once that step is done. To keep one caption up across several steps, add
@@ -204,12 +228,12 @@ For example:
 Everything else is in the [plan reference](docs/plan-format.md).
 
 **Demoing a chat assistant?** Ask your question, then wait for the whole answer before doing anything
-else. Replay then waits for the answer, however long it takes. See
+else. Re-recording then waits for the answer, however long it takes. See
 [Waiting for chat answers](docs/plan-format.md#waiting-for-chat-answers).
 
-To try replay without recording anything, download this repository (**Code > Download ZIP**), choose
-**Stand-in: Replay Plan**, and select `examples/assistant-tour.json`. It runs on a fictional site
-included in the repository.
+To try Re-record with Effects without recording anything, download this repository (**Code > Download
+ZIP**), open `examples/assistant-tour.json`, and choose **Stand-in: Re-record with Effects**. It runs on
+a fictional site included in the repository.
 
 ## Sites that push back
 
@@ -219,9 +243,9 @@ What you may see:
 
 - **A security check.** "Just a moment…", "Verify you are human", "Press & Hold" or a slider puzzle,
   either instead of the page or partway through. While recording, complete it yourself if it lets you;
-  the check is then part of the video, so you may want to record again later. A replay can't pass it,
-  so it stops at the step after.
-- **A different page on the next visit.** Replay reuses your browser session, so the site sees a
+  the check is then part of the video, so you may want to record again later. A re-recording can't
+  pass it, so it stops at the step after. Add Captions still works on what you recorded.
+- **A different page on the next visit.** Re-recording reuses your browser session, so the site sees a
   returning visitor. Some sites then show another home page, remember a language or region you chose,
   or skip a welcome offer, and a step that depended on them fails.
 - **Content that changes every visit.** Headlines, reviews, recommendations and ads rotate. A plan that
@@ -233,13 +257,17 @@ What you may see:
 yourself. A minute of clicking around shows whether the site lets Stand-in in, whether it asks for
 checks or sign-in, and what's lasting enough to show. Then you know that a failed demo of that site
 is worth fixing, and the assistant can work from what you saw. If you're recording for colleagues,
-replay your own plan once too, to make sure it works the second time.
+re-record your own plan once too, to make sure it works the second time.
 
 ## Other ways to use Stand-in
 
 **Ask an assistant.** With GitHub Copilot in VS Code, you can describe the demo instead of performing it:
 
 > Use Stand-in to open https://www.wikipedia.org, search for space exploration, and show the result.
+
+It can also change a demo you've made: *"Add captions to my last demo"*, *"Make the cursor bigger and
+highlight the search box"*. The Copilot button beside each demo in the sidebar starts that request for
+you.
 
 Try the site by hand first (see [Sites that push back](#sites-that-push-back)). The extension
 includes this skill. It can also be [installed on its own](docs/company-pilot-guide.md#option-2-use-the-copilot-skill-without-the-extension),
@@ -250,20 +278,22 @@ which needs Node.js 22 or newer. The assistant won't sign in for you.
 ```sh
 npm ci --prefix tools/recorder
 node tools/recorder/record.mjs wikipedia.org
-node tools/recorder/record.mjs polish stand-in/wikipedia.org-2026-11-22-14-05/wikipedia.org-2026-11-22-14-05-plan.json
-node tools/recorder/record.mjs replay stand-in/wikipedia.org-2026-11-22-14-05/wikipedia.org-2026-11-22-14-05-plan.json
+node tools/recorder/record.mjs captions stand-in/wikipedia.org-2026-11-22-14-05/wikipedia.org-2026-11-22-14-05-plan.json
+node tools/recorder/record.mjs effects stand-in/wikipedia.org-2026-11-22-14-05/wikipedia.org-2026-11-22-14-05-plan.json
 ```
 
 It works the same way: Shift twice or Enter to start and stop, Ctrl+C to stop and save. Files go
-into `stand-in/` in the current folder. `--rehearse` tries a replay without recording,
-`--av1` keeps Chrome's original AV1 video instead of converting it, and `--debug` shows technical
-details.
+into `stand-in/` in the current folder, as ordinary files you can move or delete as you like.
+`captions` adds the plan's captions to the original video; `effects` re-records the demo with the
+plan's effects. `--rehearse` tries a re-recording without recording, `--av1` keeps Chrome's original
+AV1 video instead of converting it, and `--debug` shows technical details. `--help` lists every
+option.
 
 ## Need help?
 
-[Troubleshooting](docs/recipes.md) covers starting and stopping, finding videos, playback, replay failures and
+[Troubleshooting](docs/recipes.md) covers starting and stopping, finding videos, playback, re-recording failures and
 sensitive information. The [company pilot guide](docs/company-pilot-guide.md) is a short version to
-share with colleagues. The [plan reference](docs/plan-format.md) covers editing replay plans.
+share with colleagues. The [plan reference](docs/plan-format.md) covers editing plans by hand.
 
 ## Related projects
 
@@ -282,7 +312,7 @@ Install Node.js 22+, run `npm install`, then:
 - `npm test` runs the extension and packaging tests; `npm test --prefix tools/recorder` runs the
   recorder's.
 - `npm run site-check` makes real demo videos of Wikipedia, GitHub, MDN, Hacker News, weather.gov,
-  DuckDuckGo and BBC the way a person would, replays each plan, and reports how long each video took
+  DuckDuckGo and BBC the way a person would, re-records each plan, and reports how long each video took
   in `.runs/site-check-<time>/report.md`. Name sites to check only those
   (`npm run site-check -- github mdn`), and add `--headless` without a display. Sites change, so treat
   a failure as a lead.
@@ -292,7 +322,7 @@ Install Node.js 22+, run `npm install`, then:
   "help", scrolls, and follows a link that opens a new tab. Then it checks that a playable video was
   made, everything stayed in one tab, the plan has a step for each action, the plan isn't fragile (no
   ids that change on every visit, links saved with where they go, no needed click made optional), and the
-  plan replays to the same page. The report, in `.runs/site-sweep-<time>/report.md`, groups problems by kind with a
+  plan re-records to the same page. The report, in `.runs/site-sweep-<time>/report.md`, groups problems by kind with a
   screenshot of each site. Choose kinds of site or single sites (`npm run site-sweep -- news github.com`),
   run a second set of 100 sites with `--extended` (listed in `scripts/sweep-sites-extended.json`),
   or re-check the plans an earlier sweep saved without visiting anything

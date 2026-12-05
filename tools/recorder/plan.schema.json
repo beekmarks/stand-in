@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Stand-in plan",
-  "description": "An editable Stand-in replay plan. See docs/plan-format.md.",
+  "description": "An editable Stand-in plan. See docs/plan-format.md.",
   "type": "object",
   "required": ["url", "steps"],
   "additionalProperties": false,
@@ -334,11 +334,11 @@
         "normal",
         "brisk"
       ],
-      "description": "Overall speed of the replay: relaxed is about a third slower than normal, brisk about a third faster."
+      "description": "Overall speed when re-recording with effects: relaxed is about a third slower than normal, brisk about a third faster."
     },
     "cursor": {
       "type": "boolean",
-      "description": "Show the replay's cursor (default true). false also hides click effects."
+      "description": "Show the cursor when re-recording with effects (default true). false also hides click effects."
     },
     "accent": {
       "type": "string",
@@ -346,15 +346,15 @@
     },
     "cursorColor": {
       "type": "string",
-      "description": "Fill color of the replay's cursor, as CSS (default #ffffff, white with a dark outline)."
+      "description": "Fill color of the cursor when re-recording with effects, as CSS (default #ffffff, white with a dark outline)."
     },
     "cursorSize": {
       "type": "number",
-      "description": "Size of the replay's cursor in pixels (default 28)."
+      "description": "Size of the cursor when re-recording with effects in pixels (default 28)."
     },
     "clickEffect": {
       "type": "boolean",
-      "description": "Show a ring where the replay clicks (default true)."
+      "description": "Show a ring where a re-recording clicks (default true)."
     },
     "captionSize": {
       "type": "number",
@@ -369,19 +369,19 @@
     },
     "profileDir": {
       "type": "string",
-      "description": "Browser session folder, relative to this plan. Replays using it require approval."
+      "description": "Browser session folder, relative to this plan. Re-recording with it requires approval."
     },
     "signedIn": {
       "type": "boolean",
-      "description": "Declare a signed-in plan so replay requires approval."
+      "description": "Declare a signed-in plan so re-recording requires approval."
     },
     "leadInMs": {
       "type": "number",
-      "description": "How long a replay shows the first page before the first step, in milliseconds. Default 3000."
+      "description": "How long the first page shows before the first step, in milliseconds. Default 3000."
     },
     "tailMs": {
       "type": "number",
-      "description": "How long the replay keeps recording after the last step, in milliseconds. Default 1500."
+      "description": "How long the video continues after the last step, in milliseconds. Default 1500."
     },
     "timeout": {
       "type": "number"
