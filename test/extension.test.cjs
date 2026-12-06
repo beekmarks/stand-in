@@ -40,7 +40,7 @@ function fixture({folders = [{name: 'Workspace', uri: {scheme: 'file', fsPath: '
     env: {openExternal: async uri => opened.push(uri), clipboard: {writeText: async text => clipboard.push(text)}},
     Uri: {parse: value => value, file: value => ({file: value})},
     TaskScope: {Global: 1},
-    TaskRevealKind: {Always: 1},
+    TaskRevealKind: {Always: 'always', Never: 'never'},
     TaskPanelKind: {Dedicated: 2},
     ProcessExecution: class {
       constructor(command, args, options) { Object.assign(this, {command, args, options}); }
@@ -60,10 +60,10 @@ function fixture({folders = [{name: 'Workspace', uri: {scheme: 'file', fsPath: '
     },
   };
   // Pretend the task's process ended after writing `result` to the file the extension asked for.
-  const finish = async (result, index = 0) => {
+  const finish = async (result, index = 0, exitCode = result?.ok ? 0 : 1) => {
     const task = tasks[index];
     if (result) require('node:fs').writeFileSync(task.execution.options.env.STAND_IN_RESULT, JSON.stringify(result));
-    for (const entry of endListeners.filter(e => !e.disposed)) await entry.listener({execution: {task}, exitCode: result?.ok ? 0 : 1});
+    for (const entry of endListeners.filter(e => !e.disposed)) await entry.listener({execution: {task}, exitCode});
     await new Promise(resolve => setImmediate(resolve));
   };
   const revealed = [];
@@ -108,37 +108,31 @@ test('Re-record with Effects chooses a plan and leaves signed-in approval to the
 
 test('the plan open in the editor is re-recorded at once, next to its recording', async () => {
   let saved = false;
-  const plan = {uri: {scheme: 'file', fsPath: '/videos/demos/wikipedia.org-2026-11-22-07-04.json'}, isDirty: true,
+  const plan = {uri: {scheme: 'file', fsPath: '/videos/stand-in/wikipedia.org-2026-11-22-07-04/wikipedia.org-2026-11-22-07-04-plan.json'}, isDirty: true,
     getText: () => JSON.stringify({url: 'https://www.wikipedia.org/', steps: [{action: 'caption', text: 'Hi'}], pace: 'relaxed'}), save: async () => { saved = true; }};
   const {commands, tasks} = fixture({active: {document: plan}, selections: [() => assert.fail('no file dialog')]});
   await commands.reRecord();
-  assert.equal(tasks[0].execution.args[2], '/videos/demos/wikipedia.org-2026-11-22-07-04.json');
+  assert.equal(tasks[0].execution.args[2], '/videos/stand-in/wikipedia.org-2026-11-22-07-04/wikipedia.org-2026-11-22-07-04-plan.json');
   assert.equal(tasks[0].execution.options.cwd, '/videos');
   assert.ok(saved, 'unsaved edits are saved before re-recording');
 });
 
 test('Add Captions uses the plan open in the editor, next to its recording', async () => {
-  const plan = {uri: {scheme: 'file', fsPath: '/videos/demos/wikipedia.org-2026-11-22-07-04.json'}, isDirty: false,
+  const plan = {uri: {scheme: 'file', fsPath: '/videos/stand-in/wikipedia.org-2026-11-22-07-04/wikipedia.org-2026-11-22-07-04-plan.json'}, isDirty: false,
     getText: () => JSON.stringify({url: 'https://www.wikipedia.org/', steps: [{action: 'caption', text: 'Hi'}], pace: 'relaxed'})};
   const {commands, tasks} = fixture({active: {document: plan}, selections: [() => assert.fail('no file dialog')]});
   await commands.addCaptions();
-  assert.deepEqual(tasks[0].execution.args.slice(1), ['captions', '/videos/demos/wikipedia.org-2026-11-22-07-04.json']);
+  assert.deepEqual(tasks[0].execution.args.slice(1), ['captions', '/videos/stand-in/wikipedia.org-2026-11-22-07-04/wikipedia.org-2026-11-22-07-04-plan.json']);
   assert.equal(tasks[0].execution.options.cwd, '/videos');
   assert.equal(tasks[0].name, 'Add captions');
 });
 
-test('a plan in stand-in/ runs in the folder that holds stand-in/, and its timeline finds it', async () => {
+test('a plan in stand-in/ runs in the folder that holds stand-in/', async () => {
   const plan = {uri: {scheme: 'file', fsPath: '/videos/stand-in/x.com-2026-11-29-06-30/x.com-2026-11-29-06-30-plan.json'}, isDirty: false,
     getText: () => JSON.stringify({url: 'https://x.com/', steps: [{action: 'caption', text: 'Hi'}], pace: 'relaxed'})};
   const {commands, tasks} = fixture({active: {document: plan}, selections: [() => assert.fail('no file dialog')]});
   await commands.reRecord();
   assert.equal(tasks[0].execution.options.cwd, '/videos');
-  const timeline = {uri: {scheme: 'file', fsPath: '/videos/stand-in/x.com-2026-11-29-06-30/x.com-2026-11-29-06-30-timeline.json'},
-    getText: () => JSON.stringify({plan: 'x.com-2026-11-29-06-30-plan.json', video: 'x.com-2026-11-29-06-30-original.mp4', moments: []})};
-  const second = fixture({active: {document: timeline}, selections: [() => assert.fail('no file dialog')]});
-  await second.commands.addCaptions();
-  assert.deepEqual(second.tasks[0].execution.args.slice(1), ['captions', plan.uri.fsPath]);
-  assert.equal(second.tasks[0].execution.options.cwd, '/videos');
 });
 
 test('a plan in a folder that only happens to be called stand-in is not taken for a demo', async () => {
@@ -147,15 +141,6 @@ test('a plan in a folder that only happens to be called stand-in is not taken fo
   const {commands, tasks} = fixture({active: {document: plan}, workspace: '/work', selections: [() => assert.fail('no file dialog')]});
   await commands.reRecord();
   assert.notEqual(tasks[0].execution.options.cwd, '/repos');
-});
-
-test('Add Captions with the timeline of a recording open uses the plan it names', async () => {
-  const timeline = {uri: {scheme: 'file', fsPath: '/videos/recordings/demo.timeline.json'},
-    getText: () => JSON.stringify({plan: '../demos/demo.json', video: 'demo.mp4', steps: []})};
-  const {commands, tasks} = fixture({active: {document: timeline}, selections: [() => assert.fail('no file dialog')]});
-  await commands.addCaptions();
-  assert.deepEqual(tasks[0].execution.args.slice(1), ['captions', '/videos/demos/demo.json']);
-  assert.equal(tasks[0].execution.options.cwd, '/videos');
 });
 
 test('another JSON file in the editor is not mistaken for a plan', async () => {
@@ -238,19 +223,24 @@ test('when the video is ready, it opens in VS Code, and VS Code says where it is
   const {commands, tasks, messages, opened, finish, revealed, commandsRun} = fixture({messageChoice: 'Open in Video Player'});
   await commands.record();
   assert.match(tasks[0].execution.options.env.STAND_IN_RESULT, /stand-in-result-.*\.json$/);
-  await finish({ok: true, video: '/work space/recordings/example.com-2026-11-21-14-05.mp4',
-    plan: '/work space/demos/example.com-2026-11-21-14-05.json'});
+  // Where the recorder says what it's doing, for the sidebar.
+  assert.match(tasks[0].execution.options.env.STAND_IN_STATUS, /stand-in-status-.*\.json$/);
+  await finish({ok: true, video: '/work space/stand-in/example.com-2026-11-21-14-05/example.com-2026-11-21-14-05.mp4',
+    plan: '/work space/stand-in/example.com-2026-11-21-14-05/example.com-2026-11-21-14-05-plan.json'});
   assert.equal(messages.length, 1);
   assert.equal(messages[0].kind, 'info');
-  assert.equal(messages[0].message, 'Your video is ready: /work space/recordings/example.com-2026-11-21-14-05.mp4');
+  assert.equal(messages[0].message, 'Your video is ready: /work space/stand-in/example.com-2026-11-21-14-05/example.com-2026-11-21-14-05.mp4');
   assert.deepEqual(messages[0].items, ['Show in Folder', 'Open Plan', 'Open in Video Player']);
   // Opened in a VS Code tab with its video player, without taking the keyboard from where you were.
-  assert.deepEqual(commandsRun[0], ['vscode.openWith', {file: '/work space/recordings/example.com-2026-11-21-14-05.mp4'},
+  // The Stand-in sidebar came into view when the job started.
+  assert.deepEqual(commandsRun[0], ['workbench.view.extension.standIn']);
+  assert.equal(tasks[0].presentationOptions.reveal, 'never');
+  assert.deepEqual(commandsRun[1], ['vscode.openWith', {file: '/work space/stand-in/example.com-2026-11-21-14-05/example.com-2026-11-21-14-05.mp4'},
     'vscode.videoPreview', {preview: false, preserveFocus: true}]);
   // The computer's own player, if chosen.
-  assert.deepEqual(opened, [{file: '/work space/recordings/example.com-2026-11-21-14-05.mp4'}]);
+  assert.deepEqual(opened, [{file: '/work space/stand-in/example.com-2026-11-21-14-05/example.com-2026-11-21-14-05.mp4'}]);
   // ...and shows it, selected, in the sidebar.
-  assert.deepEqual(revealed, ['/work space/recordings/example.com-2026-11-21-14-05.mp4']);
+  assert.deepEqual(revealed, ['/work space/stand-in/example.com-2026-11-21-14-05/example.com-2026-11-21-14-05.mp4']);
 });
 
 test('the ready message can reveal the video or open the plan', async () => {
@@ -264,17 +254,6 @@ test('the ready message can reveal the video or open the plan', async () => {
   assert.deepEqual(plan.documents, [{file: '/p.json'}]);
 });
 
-test('a failed re-recording with a partial video warns and still offers the video', async () => {
-  const {commands, messages, finish} = fixture({selections: [[{fsPath: '/plans/demo.json'}]]});
-  await commands.reRecord();
-  await finish({ok: false, video: '/r/demo-effects-incomplete.mp4', plan: '/plans/demo.json',
-    error: 'Step 2 of 5 failed: click the link “Next”\n  details'});
-  assert.equal(messages[0].kind, 'warning');
-  assert.match(messages[0].message, /stopped early; the video so far is saved in \/r\/demo-effects-incomplete\.mp4\. Step 2 of 5 failed/);
-  assert.doesNotMatch(messages[0].message, /details/);
-  assert.deepEqual(messages[0].items, ['Show in Folder', 'Open Plan']);
-});
-
 test('the ? button opens how Stand-in works', async () => {
   const {commands, opened} = fixture({});
   await commands.help();
@@ -285,7 +264,7 @@ test('the welcome shows the three steps and a Record button, and ? is in the sid
   const pkg = require('../package.json');
   const [welcome] = pkg.contributes.viewsWelcome;
   assert.equal(welcome.view, 'standIn.demos');
-  assert.match(welcome.contents, /1\. Click Record a website.*\n2\. Press Shift twice to start.*\n3\. Your video opens here in VS Code/s);
+  assert.match(welcome.contents, /1\. Click Record a website.*\n2\. Press Shift twice to start.*\n3\. Your video opens in a separate tab in VS Code/s);
   assert.match(welcome.contents, /\n\[Record a website\]\(command:standIn\.record\)\n/);
   assert.match(welcome.contents, /Type \/stand-in in Copilot Chat/);
   assert.ok(pkg.contributes.menus['view/title'].some(m => m.command === 'standIn.help' && m.group.startsWith('navigation')));
@@ -301,11 +280,23 @@ test('a failure without a video shows the reason; a cancelled run shows nothing'
   const failed = fixture();
   await failed.commands.record();
   await failed.finish({ok: false, error: 'Couldn’t open https://nope.invalid/: the address could not be found.'});
-  assert.match(failed.errors[0].message, /could not be found.*terminal/);
+  assert.match(failed.errors[0].message, /could not be found\. The details are in the terminal\./);
+  // ...and the terminal, hidden until now, opens with the details.
+  assert.ok(failed.commandsRun.some(c => c[0] === 'workbench.action.terminal.focus'));
   const cancelled = fixture();
   await cancelled.commands.record();
-  await cancelled.finish(null);
+  await cancelled.finish(null, 0, 0);
   assert.equal(cancelled.errors.length + cancelled.messages.length, 0);
+  // Stopped with Stop (or Ctrl+C) before anything was recorded: nothing to report either.
+  const stopped = fixture();
+  await stopped.commands.record();
+  await stopped.finish(null, 0, 143);
+  assert.equal(stopped.errors.length + stopped.messages.length, 0);
+  // Ended without a word for another reason: something went wrong, so show the terminal.
+  const crashed = fixture();
+  await crashed.commands.record();
+  await crashed.finish(null, 0, 1);
+  assert.match(crashed.errors[0].message, /stopped before it finished\. The details are in the terminal\./);
 });
 
 test('a problem with a fix on the web gets a button for it', async () => {
@@ -362,4 +353,76 @@ test('what counts as captions and effects in a plan', () => {
   assert.equal(planContents({cursorColor: '#f00', steps: []}).effects, true);
   assert.equal(planContents({steps: [{action: 'highlight', target: {text: 'x'}}]}).effects, true);
   assert.equal(planContents({steps: [{action: 'click', target: {text: 'x'}, pauseAfter: 2000}]}).effects, true);
+});
+
+test('Add Captions and Re-record with Effects update the demo\'s one video, and say so', async () => {
+  const captions = fixture({selections: [[{fsPath: '/plans/demo.json'}]]});
+  await captions.commands.addCaptions();
+  await captions.finish({ok: true, video: '/s/demo/demo.mp4', plan: '/plans/demo.json'});
+  assert.equal(captions.messages[0].message, 'Your video is updated: /s/demo/demo.mp4');
+  assert.deepEqual(captions.revealed, ['/s/demo/demo.mp4']);
+  // A re-recording that didn't finish leaves the video as it was: it isn't opened again, and the reason shows.
+  const failed = fixture({selections: [[{fsPath: '/plans/demo.json'}]]});
+  await failed.commands.reRecord();
+  await failed.finish({ok: false, video: '/s/demo/demo.mp4', plan: '/plans/demo.json', error: 'Step 2 of 5 failed: click “Next”\n  details'});
+  assert.match(failed.errors[0].message, /^The re-recording didn't finish, so your video wasn't changed\. Step 2 of 5 failed/);
+  assert.deepEqual(failed.errors[0].items, ['Open Plan', 'Show Details']);
+  assert.deepEqual(failed.revealed, []);
+  assert.ok(!failed.commandsRun.some(c => c[0] === 'vscode.openWith'));
+});
+
+test('taking the captions out of the plan and choosing Add Captions takes them off the video', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stand-in-uncaption-'));
+  const name = 'example.com-2026-12-06-10-00', folder = path.join(dir, 'stand-in', name);
+  fs.mkdirSync(folder, {recursive: true});
+  const planPath = path.join(folder, `${name}-plan.json`);
+  fs.writeFileSync(planPath, JSON.stringify({url: 'https://example.com/', steps: [{action: 'click', target: {text: 'Go'}}]}));
+  fs.writeFileSync(path.join(folder, '.video.json'), JSON.stringify({file: `${name}.mp4`, captions: true}));
+  const {commands, tasks, messages} = fixture({});
+  await commands.addCaptions({kind: 'demo', planPath});
+  assert.deepEqual(messages, []);
+  assert.deepEqual(tasks[0].execution.args.slice(1), ['captions', planPath]);
+  // With none on the video either, there's nothing to do yet: it says how to add some.
+  fs.writeFileSync(path.join(folder, '.video.json'), JSON.stringify({file: `${name}.mp4`, captions: false}));
+  const none = fixture({});
+  await none.commands.addCaptions({kind: 'demo', planPath});
+  assert.equal(none.tasks.length, 0);
+  assert.match(none.messages[0].message, /no captions yet/);
+});
+
+test('a demo can be named: the sidebar shows the name, and its video is named after it', async () => {
+  const {renameDemo, slug, copilotRequest} = require('../extension.cjs');
+  assert.equal(slug('  529 Search — Café!  '), '529-search-cafe');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stand-in-rename-'));
+  const name = 'fidelity.com-2026-11-29-09-41', folder = path.join(dir, 'stand-in', name);
+  fs.mkdirSync(folder, {recursive: true});
+  const planPath = path.join(folder, `${name}-plan.json`);
+  fs.writeFileSync(planPath, JSON.stringify({$schema: 'x', url: 'https://www.fidelity.com/', steps: []}));
+  fs.writeFileSync(path.join(folder, `${name}.mp4`), 'video');
+  const inputs = [], refreshed = [], revealed = [];
+  const commands = createCommands({
+    workspace: {workspaceFolders: [], textDocuments: []},
+    window: {showInputBox: async options => { inputs.push(options); return '529 Search'; }},
+    Uri: {file: value => ({fsPath: value})},
+  }, '/ext', {videosFolder: () => dir, refresh: () => refreshed.push(1), reveal: async file => revealed.push(file)});
+  await commands.rename({kind: 'demo', planPath, demo: {folder}});
+  assert.equal(inputs[0].title, 'Name the fidelity.com demo from Nov 29 9:41');
+  assert.equal(inputs[0].validateInput('!!!'), 'Use letters or numbers in the name.');
+  assert.equal(inputs[0].validateInput(''), null);
+  const plan = JSON.parse(fs.readFileSync(planPath, 'utf8'));
+  assert.deepEqual(Object.keys(plan), ['$schema', 'title', 'url', 'steps']);
+  assert.equal(plan.title, '529 Search');
+  const video = path.join(folder, 'fidelity.com-529-search.mp4');
+  assert.equal(fs.readFileSync(video, 'utf8'), 'video');
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(folder, '.video.json'), 'utf8')), {file: 'fidelity.com-529-search.mp4'});
+  assert.deepEqual(revealed, [video]);
+  // Copilot is told the name too.
+  assert.match(copilotRequest(planPath, 'change'), /^\/stand-in Change my "529 Search" demo \(fidelity\.com, Nov 29 9:41\)/);
+  // An empty name takes it off.
+  assert.equal(renameDemo(planPath, ''), path.join(folder, `${name}.mp4`));
+  assert.equal(JSON.parse(fs.readFileSync(planPath, 'utf8')).title, undefined);
+  assert.ok(fs.existsSync(path.join(folder, `${name}.mp4`)));
+  // The menu offers it on demos with a plan.
+  const pkg = require('../package.json');
+  assert.ok(pkg.contributes.menus['view/item/context'].some(m => m.command === 'standIn.rename' && /demo planned/.test(m.when)));
 });

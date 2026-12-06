@@ -50,7 +50,7 @@ test('standalone skill archive contains working, self-contained recorder resourc
     assert.ok(names.includes('stand-in/recorder/node_modules/playwright-core/package.json'));
     assert.ok(names.includes('stand-in/recorder/node_modules/mediabunny/package.json'));
     assert.ok(names.every(name => (name === 'START-HERE.md' || name.startsWith('stand-in/')) &&
-      !name.includes('/.sessions/') && !name.includes('/recordings/') && !name.includes('/demos/')));
+      !name.includes('/.sessions/')));
     const skill = await readFile(path.join(temp, 'stand-in/SKILL.md'), 'utf8');
     assert.match(skill, /\]\(\.\/recorder\/record\.mjs\)/);
     assert.match(skill, /\]\(\.\/docs\/plan-format\.md\)/);

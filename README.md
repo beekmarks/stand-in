@@ -26,6 +26,8 @@ Every time you stop recording, Stand-in gives you:
   them yourself, and Stand-in puts them in your video without visiting the site again. For highlights,
   a different cursor or pace, or after the website changes, it can do the demo again and record it
   with those effects. See [Add captions and effects](#add-captions-and-effects).
+- **One video per demo, always up to date.** Adding captions or effects updates the demo's video;
+  there are no versions to keep track of. Change or remove a caption later and the video follows.
 
 ## How it works
 
@@ -37,19 +39,24 @@ Every time you stop recording, Stand-in gives you:
 
 Or click the **Stand-in** icon in the bar on the left of VS Code. Before your first demo, its sidebar
 shows these steps and a **Record a website** button; after that, **Record a website…** is at the top and your demos are
-underneath, newest first. Open a demo to play its videos (each shows its length, and the newest is in
-bold) or edit its plan, and use the buttons beside it to **Ask Copilot**, **Add Captions**,
-**Re-record with Effects** or **Show in Folder**. Each new video is selected there as soon as it's
-made. While Stand-in is recording, adding captions or re-recording, the top line shows what it's
-doing, with a timer and a **Stop** button that saves what has been made so far. To clear out videos or
-whole demos you don't need, select them and press **Cmd+Backspace** (**Delete** on Windows and Linux),
+underneath, newest first. Open a demo to play its video (with its length) or edit its plan, and use the
+buttons beside it to **Ask Copilot**, **Add Captions**, **Re-record with Effects** or **Show in Folder**.
+To give a demo a name of your own, such as *529 search*, right-click it and choose **Rename Demo**; the
+sidebar shows the name and its video is named after it (`fidelity.com-529-search.mp4`). A video is
+selected there as soon as it's made or updated. While Stand-in works, the top line always says what's happening and what to do next: *Opening
+Chrome…*, *Ready to record* (press Shift twice in the page), *Recording 0:12* (press Shift twice to
+stop), *Making your video… 45%*, *Adding captions… 30%* or *Re-recording: step 3 of 9*. Its **Stop**
+button ends the job: a recording keeps what was recorded so far, and stopping Add Captions or a
+re-recording leaves your video as it was. The technical details stay out of the way
+in a hidden terminal: it opens by itself if something goes wrong, and **Show Details** on the status
+line opens it any time. To clear out demos you don't need, select them and press **Cmd+Backspace** (**Delete** on Windows and Linux),
 or right-click and choose **Move to Trash**. Stand-in asks first, and you can put them back from the
 Trash. The **?** at the top of the sidebar brings you back to these steps.
 
 That's all there is to it. Shift on its own doesn't type anything, so it never gets in the way of your
 demo, and typing capital letters won't set it off. If pressing Shift twice does nothing, click the
-page and try again, or click in the Stand-in terminal in VS Code and press **Enter** instead, once to
-start and once to stop.
+page and try again. Or click the terminal button on the sidebar's status line (**Show Details**), click
+in the terminal that opens, and press **Enter** instead, once to start and once to stop.
 
 ## Set up once
 
@@ -74,22 +81,21 @@ message has a button to get it.
 **When you start.** The address box remembers your last site. Stand-in doesn't ask where to save:
 everything goes in a **stand-in** folder, in the folder open in VS Code or, if none is, in **Movies**
 (**Videos** on Windows and Linux). Each demo gets a folder of its own there, named after the site and
-when you recorded it, and every file in it starts with that name and ends with what it is:
+when you recorded it, with two files you use: its video and its plan.
 
 ```
 stand-in/
   fidelity.com-2026-11-28-14-11/
-    fidelity.com-2026-11-28-14-11-original.mp4    the video you recorded
-    fidelity.com-2026-11-28-14-11-plan.json       the plan: the file you (or Copilot) edit
-    fidelity.com-2026-11-28-14-11-timeline.json   Stand-in's notes for adding captions; don't edit
-    fidelity.com-2026-11-28-14-11-captions.mp4    made by Add Captions
-    fidelity.com-2026-11-28-14-11-effects.mp4     made by Re-record with Effects
-  .sessions/                                      your browser sign-ins (hidden)
+    fidelity.com-2026-11-28-14-11.mp4        the demo's video (fidelity.com-529-search.mp4 once named)
+    fidelity.com-2026-11-28-14-11-plan.json  the plan: the file you (or Copilot) edit
+    .footage.mp4, .timeline.json, …          Stand-in's working files (hidden); don't edit
+  .sessions/                                 your browser sign-ins (hidden)
 ```
 
+Record the same site as often as you like: each recording is a demo of its own.
+
 Stand-in keeps the browser session between recordings, so once you sign in, the next recording starts
-signed in too. Demos recorded before the **stand-in** folder existed stay in **demos** and
-**recordings**, and still work.
+signed in too.
 
 **While you record.** The tab's title shows ● and the time. Everything happens in the one tab Stand-in
 opened: links and buttons that would open a new tab open right there instead, so they're in the video.
@@ -98,8 +104,8 @@ to keep separate, such as a sign-in window. Going back or forward with the brows
 recorded, as going to that page. Pause whenever you like, because long pauses are shortened.
 
 **When you stop.** Chrome closes and the video is ready a few seconds later, roughly a quarter of the
-recording's length on a typical laptop. The terminal shows its length, such as
-`(0:48; pauses shortened from 1:12)`. The video opens in a VS Code tab and is selected in the
+recording's length on a typical laptop; the sidebar shows *Making your video…* with its progress. The
+video opens in a VS Code tab and is selected in the
 sidebar, and a message gives its full location, with **Show in Folder**, **Open Plan** and **Open in
 Video Player** (your computer's own player, for full screen).
 
@@ -111,6 +117,9 @@ seconds may be too short to save. See [Troubleshooting](docs/recipes.md) for mor
 
 Stand-in records everything visible in the tab, including account details, and doesn't blur anything.
 Watch the video first, and use a video editor to remove anything you don't want shown.
+For more than Stand-in does, use the right tool for the job: **iMovie** (Mac) or **Clipchamp**
+(Windows) to cut out a part, **DaVinci Resolve** (free, Mac and Windows) to blur part of the screen,
+and **HandBrake** (free) to make a large file smaller.
 
 The plan can contain page addresses and text you typed (password fields are left out). The
 hidden **stand-in/.sessions** folder holds your browser session, including sign-in cookies. Keep both
@@ -119,7 +128,10 @@ private, and don't commit the **stand-in** folder to version control without che
 ## Add captions and effects
 
 Every demo has a plan: the list of your clicks and typing, in `…-plan.json` beside the video. Change the
-plan, and Stand-in makes a new video from it. The video you recorded always stays as it was.
+plan, and Stand-in updates the demo's video to match. Each demo has just one video, and it always
+shows the plan as it is now: take a caption out of the plan and choose **Add Captions**, and it's gone
+from the video. The recording itself is kept (hidden), so captions can be changed as often as you
+like, and the video is only replaced once the new version is ready.
 
 - **Add Captions** puts the plan's captions, and its pauses, into the video you recorded. It doesn't
   visit the site again, so it works every time, even on sites that [push back](#sites-that-push-back).
@@ -133,7 +145,7 @@ Chat opens in agent mode with a request already typed, such as *"/stand-in Chang
 from Nov 29 9:41 (plan: stand-in/…/…-plan.json): "*. The `/stand-in` at the start makes Copilot use the
 Stand-in skill, and the plan tells it which demo you mean. Finish the sentence in your own words (*"add
 a caption before each step"*, *"highlight the Search button and slow it down a little"*) and send it.
-Copilot edits the plan and makes the video. When it's done, Copilot links to the new video, and it
+Copilot edits the plan and updates the video. When it's done, Copilot links to the video, and it
 opens in VS Code, selected under its demo in the sidebar. You can type
 `/stand-in` yourself at the start of any request, too.
 If you choose **Add Captions** or **Re-record with Effects** on a demo that has nothing for them to add
@@ -146,8 +158,8 @@ save it, and choose the button. Everything is also on the [command line](#other-
 ### Add Captions
 
 Choose **Add Captions** beside the demo, or **Stand-in: Add Captions** in the Command Palette with the
-plan open. A few seconds later the new video opens in VS Code, for example
-`wikipedia.org-2026-11-22-14-05-captions.mp4`, in the demo's folder.
+plan open. A few seconds later the updated video opens in VS Code. To take captions off, remove them
+from the plan and choose **Add Captions** again.
 
 - **Captions appear where you put them.** A caption shows just after the step before it and goes once
   the action after it is done. If there isn't time to read it before that action, the video holds still
@@ -160,15 +172,17 @@ plan open. A few seconds later the new video opens in VS Code, for example
   settings only take effect when you re-record with effects; Stand-in lists any it left out. A video
   recorded with sound gets captions, but its pauses stay as they are.
 
-Add Captions needs the original video and the `-timeline.json` file Stand-in saves next to it. Plans
-written by hand, or from an earlier version of Stand-in, can only be re-recorded.
+Add Captions works from the recording Stand-in keeps (hidden) in the demo's folder. A plan written by
+hand, rather than recorded, can only be re-recorded.
 
 ### Re-record with Effects
 
 Choose **Re-record with Effects** beside the demo, or **Stand-in: Re-record with Effects** in the
-Command Palette with the plan open. Chrome opens and does the demo; each step is listed in the
-terminal as it runs. When it's done, the new video opens in VS Code, for example
-`wikipedia.org-2026-11-22-14-05-effects.mp4`, in the demo's folder.
+Command Palette with the plan open. Chrome opens and does the demo, and the sidebar shows each step
+as it runs (*Re-recording: step 3 of 9*). Chrome ignores your mouse and keyboard while it does, so
+only the demo is recorded. When it's done, the demo's video is updated with the new
+recording, its captions are added, and it opens in VS Code. The new recording replaces the old one, so
+captions changed later go on the re-recorded version.
 
 - **It starts calmly and moves briskly.** The first page shows for three seconds before anything
   happens. After that, wherever you paused, it pauses for one second. Waits for pages, and for chat
@@ -178,12 +192,13 @@ terminal as it runs. When it's done, the new video opens in VS Code, for example
 - **It copes with sites that change a little.** Pop-ups and cookie notices you closed are skipped if
   they don't appear again. Counts and other numbers in link names can change.
 - **It tells you exactly what to fix.** If a step can't be done, it stops and names the step and the
-  reason, such as "Couldn't find the link “Pricing” on the page within 10 seconds." The video up to
-  that point is saved with `-incomplete` in its name. Fix that step (or ask Copilot to) and try again.
+  reason, such as "Couldn't find the link “Pricing” on the page within 10 seconds." Your video is left
+  as it was. Fix that step (or ask Copilot to) and try again.
 - **It asks before acting as you, when needed.** Re-recording uses your saved session, so it can make
   real changes on signed-in sites. A plan you recorded is re-recorded without asking, however much you
-  edit it. One Stand-in didn't record here, such as a plan from a colleague, is shown to you once: type
-  **y** in the terminal only if you approve its actions.
+  edit it. One Stand-in didn't record here, such as a plan from a colleague, is shown to you once: the
+  terminal opens with the question, and the sidebar says *Waiting for your answer*. Type **y** there only
+  if you approve its actions.
 
 ### The five things people change most
 
@@ -280,12 +295,14 @@ npm ci --prefix tools/recorder
 node tools/recorder/record.mjs wikipedia.org
 node tools/recorder/record.mjs captions stand-in/wikipedia.org-2026-11-22-14-05/wikipedia.org-2026-11-22-14-05-plan.json
 node tools/recorder/record.mjs effects stand-in/wikipedia.org-2026-11-22-14-05/wikipedia.org-2026-11-22-14-05-plan.json
+node tools/recorder/record.mjs rename stand-in/wikipedia.org-2026-11-22-14-05/wikipedia.org-2026-11-22-14-05-plan.json "Search"
 ```
 
 It works the same way: Shift twice or Enter to start and stop, Ctrl+C to stop and save. Files go
 into `stand-in/` in the current folder, as ordinary files you can move or delete as you like.
-`captions` adds the plan's captions to the original video; `effects` re-records the demo with the
-plan's effects. `--rehearse` tries a re-recording without recording, `--av1` keeps Chrome's original
+`captions` updates the demo's video with the plan's captions; `effects` re-records the demo with the
+plan's effects and updates its video; `rename` names the demo and its video. `--rehearse` tries a re-recording without recording, `--headless` re-records without
+showing Chrome (for scripts, or to keep using your computer meanwhile), `--av1` keeps Chrome's original
 AV1 video instead of converting it, and `--debug` shows technical details. `--help` lists every
 option.
 

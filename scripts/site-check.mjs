@@ -8,7 +8,7 @@
 //
 // For each site it runs the real command-line recorder, waits for "Ready", presses Shift twice, performs
 // the demo with real (trusted) mouse and keyboard input, presses Shift twice again, and waits for "Your
-// video is ready". Then it replays the saved plan. Results go to .runs/site-check-<time>/report.md.
+// video is ready". Then it re-records the saved plan. Results go to .runs/site-check-<time>/report.md.
 // Sites change: a failure is a lead to look at, not proof of a bug.
 
 import {spawn} from 'node:child_process';
@@ -197,20 +197,20 @@ async function checkSite(name, site, {headless, out}) {
     const code = await live.exited;
     mark('video ready');
     if (code !== 0) throw new Error(`recorder exited with ${code}`);
-    // stand-in/<demo>/<demo>-original.mp4 and <demo>-plan.json
+    // stand-in/<demo>/<demo>.mp4 and <demo>-plan.json
     const [demo] = (await readdir(join(cwd, 'stand-in'))).filter(f => !f.startsWith('.'));
-    const video = `${demo}-original.mp4`, plan = `${demo}-plan.json`;
+    const video = `${demo}.mp4`, plan = `${demo}-plan.json`;
     const bytes = await readFile(join(cwd, 'stand-in', demo, video));
     result.video = {file: join(name, 'stand-in', demo, video), mb: +(bytes.length / 1e6).toFixed(1), h264: bytes.includes('avcC')};
     result.length = /Your video is ready: \S+ \(([^)]*)\)/.exec(live.output)?.[1] ?? '';
     result.plan = join(name, 'stand-in', demo, plan);
     result.ok = result.video.h264;
-    // The plan should replay too.
-    const replay = run(['effects', join(cwd, 'stand-in', demo, plan), ...(headless ? ['--headless'] : [])], cwd);
-    const replayCode = await replay.exited;
-    mark('replay done');
-    result.replay = replayCode === 0 ? 'ok' : (/ERROR: ([^\n]*)/.exec(replay.output)?.[1] ?? `exited ${replayCode}`);
-    result.replayOutput = replay.output;
+    // The plan should re-record too.
+    const rerecord = run(['effects', join(cwd, 'stand-in', demo, plan), ...(headless ? ['--headless'] : [])], cwd);
+    const rerecordCode = await rerecord.exited;
+    mark('re-recording done');
+    result.rerecord = rerecordCode === 0 ? 'ok' : (/ERROR: ([^\n]*)/.exec(rerecord.output)?.[1] ?? `exited ${rerecordCode}`);
+    result.rerecordOutput = rerecord.output;
   } catch (error) {
     result.error = error.message;
   } finally {
@@ -237,19 +237,19 @@ for (const name of names) {
   const r = await checkSite(name, SITES[name], {headless, out});
   results.push(r);
   const at = s => r.steps.find(x => x.step === s)?.at;
-  console.log(r.ok ? `video in ${(at('video ready') - at('demo done')).toFixed(1)} s after stopping${r.length ? ` (${r.length})` : ''}; replay ${r.replay}`
+  console.log(r.ok ? `video in ${(at('video ready') - at('demo done')).toFixed(1)} s after stopping${r.length ? ` (${r.length})` : ''}; re-recording ${r.rerecord}`
     : `FAILED: ${r.error ?? 'no H.264 video'}`);
 }
 const lines = ['# Stand-in site check', '', `${new Date().toLocaleString()} · ${headless ? 'headless' : 'visible'} Chrome`, '',
-  '| Site | Video | Ready after launch | Finished after stopping | Length | Replay |', '|---|---|---|---|---|---|'];
+  '| Site | Video | Ready after launch | Finished after stopping | Length | Re-record |', '|---|---|---|---|---|---|'];
 for (const r of results) {
   const at = s => r.steps.find(x => x.step === s)?.at;
   lines.push(`| ${r.site} | ${r.ok ? `✅ ${r.video.mb} MB` : `❌ ${r.error ?? 'not H.264'}`} | ${at('ready')?.toFixed(1) ?? '–'} s | ` +
     `${at('video ready') && at('demo done') ? (at('video ready') - at('demo done')).toFixed(1) + ' s' : '–'} | ${r.length || '–'} | ` +
-    `${r.replay === 'ok' ? '✅' : r.replay ? `❌ ${r.replay}` : '–'} |`);
+    `${r.rerecord === 'ok' ? '✅' : r.rerecord ? `❌ ${r.rerecord}` : '–'} |`);
 }
-for (const r of results.filter(r => !r.ok || (r.replay && r.replay !== 'ok'))) {
-  lines.push('', `## ${r.site}`, '', '```', (r.output + (r.replayOutput ?? '')).trim().split('\n').slice(-25).join('\n'), '```');
+for (const r of results.filter(r => !r.ok || (r.rerecord && r.rerecord !== 'ok'))) {
+  lines.push('', `## ${r.site}`, '', '```', (r.output + (r.rerecordOutput ?? '')).trim().split('\n').slice(-25).join('\n'), '```');
 }
 await writeFile(join(out, 'report.md'), lines.join('\n') + '\n');
 await writeFile(join(out, 'results.json'), JSON.stringify(results, null, 2));

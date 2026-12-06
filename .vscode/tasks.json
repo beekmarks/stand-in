@@ -22,7 +22,7 @@
     },
     {
       "label": "Demo: Add captions from open plan",
-      "detail": "Open a demo's plan first. Adds its captions and pauses to the original video, without visiting the site.",
+      "detail": "Open a demo's plan first. Updates the demo's video with its captions and pauses, without visiting the site.",
       "type": "process",
       "command": "node",
       "args": ["${workspaceFolder}/tools/recorder/record.mjs", "captions", "${file}"],
@@ -32,7 +32,7 @@
     },
     {
       "label": "Demo: Re-record open plan with effects",
-      "detail": "Open a demo's plan first. Does the demo again on the site; may change real data and may ask for confirmation.",
+      "detail": "Open a demo's plan first. Does the demo again on the site and updates its video; may change real data and may ask for confirmation.",
       "type": "process",
       "command": "node",
       "args": ["${workspaceFolder}/tools/recorder/record.mjs", "effects", "${file}"],

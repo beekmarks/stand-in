@@ -285,6 +285,10 @@
     "$schema": {
       "type": "string"
     },
+    "title": {
+      "type": "string",
+      "description": "The demo's name, shown in the Stand-in sidebar. Its video is named after it and the site (fidelity.com-529-search.mp4). Set it with Rename in the sidebar or stand-in rename."
+    },
     "description": {
       "type": "string",
       "description": "The one-line feature description this demo implements."

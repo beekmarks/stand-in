@@ -1,6 +1,6 @@
 ---
 name: stand-in
-description: Record website demos manually or from a plain-English description, add captions to recorded videos, and re-record demos with effects (highlights, cursor, pace) from editable JSON plans.
+description: Record website demos manually or from a plain-English description, add captions to a demo's video, re-record demos with effects (highlights, cursor, pace) from editable JSON plans, and name demos.
 ---
 
 # Stand-in
@@ -55,7 +55,7 @@ are required. Do not write custom browser scripts or edit recorder internals whe
 6. Confirm the command succeeded and the reported video exists and is nonempty. The command's output
    lists every step as it runs, so you can confirm each one ran; that proves the steps ran, not that the
    video looks the way the person wants. Don't claim to have reviewed the video. Report what you
-   verified, give the video as a link and the plan's full path (see "Always end by saying where the new
+   verified, give the video as a link and the plan's full path (see "Always end by saying where the
    video is" below), and ask the person to watch the video and say what to change. The plan can be edited and the demo re-recorded later.
 
 ## Manual recording
@@ -67,52 +67,58 @@ are required. Do not write custom browser scripts or edit recorder internals whe
    does nothing, they can press Enter in the recorder's terminal instead, once to start and once to stop
    (only when the command runs in an interactive terminal they can type into). Wait for the
    command to finish; do not sign in, solve MFA, or bypass site protections for them.
-3. Report the MP4 path from **Your video is ready** (it ends in `-original.mp4`) and the JSON path from
-   **Plan**. The
+3. Report the MP4 path from **Your video is ready** (`stand-in/<demo>/<demo>.mp4`) and the JSON path
+   from **Plan**. Each demo has one video; adding captions or re-recording updates it. The
    MP4 is converted to H.264 so it plays everywhere; if the terminal says it kept the AV1 video, pass that
    on. The video captures everything visible in the
    tab; plans and the saved browser session may also contain sensitive information. Advise review before
    sharing, and use of video editing software for cleanup.
 4. To add captions or change pauses in a recorded video, edit the plan (see "Changing an existing plan")
    and run `node "<absolute recorder path>" captions <plan.json>` (**Add Captions** in VS Code). It works
-   on the original video, without opening the site, so it needs no approval and can't be stopped by the
-   site. It saves `<demo>-captions.mp4` in the demo's folder.
+   from the recording Stand-in keeps, without opening the site, so it needs no approval and can't be
+   stopped by the site. It updates the demo's video. To take captions off, remove the caption steps from
+   the plan and run it again.
 5. For effects (highlights, cursor, pace), or when the site has changed, review the plan with the person
    first, then use `node "<absolute recorder path>" effects <plan.json>` (**Re-record with Effects** in
-   VS Code) to do the demo again and save `<demo>-effects.mp4`; rehearse with `--rehearse` only if
+   VS Code) to do the demo again and update its video (with the plan's captions); rehearse with `--rehearse` only if
    requested or needed. Before each re-recording or rehearsal using a saved session, get explicit
    approval and only then pass `--confirm-signed-in`. Re-recording revisits the site and may fail if its
    state has changed. A failed re-recording names the failing step and the reason; fix that step (target,
-   `timeout`, or `"optional": true`) rather than retrying blindly. The partial video is saved with
-   `-incomplete` in its name.
+   `timeout`, or `"optional": true`) rather than retrying blindly. The demo's video is left as it was.
+6. To name a demo, run `node "<absolute recorder path>" rename <plan.json> "<name>"` (**Rename Demo** in
+   the sidebar). The name is saved as the plan's `title`, the sidebar shows it, and the video is renamed
+   after the site and the name (`fidelity.com-529-search.mp4`). An empty name takes it off.
 
 For either workflow, the video captures everything visible in the tab; plans and browser sessions may
 also contain sensitive information. Advise review before sharing and use of video editing software for
 cleanup. Report network, site and re-recording failures rather than bypassing protections or claiming
-success. (`polish` and `replay` are older names for `captions` and `effects`, and still work.)
+success.
 
-If the person asks to delete videos or demos, point them to **Move to Trash** in the Stand-in sidebar
-(right-click a video or a demo), which they can undo from the Trash. Don't delete files in `stand-in/`
-yourself unless they ask you to, and then move them to the Trash rather than deleting them permanently
-if you can; never delete a demo's plan or timeline on its own.
+If the person asks to delete demos, point them to **Move to Trash** in the Stand-in sidebar (right-click
+a demo), which they can undo from the Trash. Don't delete files in `stand-in/` yourself unless they ask
+you to, and then move whole demo folders to the Trash rather than deleting them permanently if you can;
+never delete a demo's plan or its hidden files (`.footage.mp4`, `.timeline.json`, `.video.json`) on
+their own. Never make copies or versions of a demo's video: Stand-in keeps one per demo.
 
 ## Changing an existing plan
 
 People most often ask to change five things: the start, the timing, captions, the cursor and clicks,
-and the video's size. Do these by editing the demo's plan (`stand-in/<demo>/<demo>-plan.json`; older
-demos have theirs in `demos/`), not by recording again. Read the whole
+and the video's size. Do these by editing the demo's plan (`stand-in/<demo>/<demo>-plan.json`), not by
+recording again. Read the whole
 plan first. Keep its existing steps, targets, `url` and `profileDir`, and change only what was asked.
 When the person names no plan, use the newest demo folder in `stand-in/` and say which you chose. A
-request may name the demo's plan directly (`plan: stand-in/<demo>/<demo>-plan.json`, with the site
-and time, as the sidebar's **Ask Copilot** button writes it): use that plan. A request that names only a
-demo folder means `<demo>-plan.json` in that folder. Never edit the demo's
-`-timeline.json` file; it is Stand-in's record of the video.
+request may name the demo's plan directly (`plan: stand-in/<demo>/<demo>-plan.json`, with its name or
+site and time, as the sidebar's **Ask Copilot** button writes it): use that plan. A demo the person
+calls by its name ("my 529 search demo") is the one whose plan has that `title`. A request that names
+only a demo folder means `<demo>-plan.json` in that folder. Never edit the demo's hidden files
+(`.footage.mp4`, `.timeline.json`, `.video.json`); they are
+Stand-in's record of the video.
 
-Then make the new video with **`captions`** when you can: it applies `leadInMs`, `tailMs`, `wait` steps,
-captions and `captionSize` to the original video, which always works. Use **`effects`** (re-recording)
+Then update the video with **`captions`** when you can: it applies `leadInMs`, `tailMs`, `wait` steps,
+captions and `captionSize` to the demo's recording, which always works. Use **`effects`** (re-recording)
 only when the change needs it: highlights, added steps, `pauseAfter`, `pace`, cursor and click settings,
-`viewport` or `zoom`, or when `captions` says there is no original video for the plan (plans written by
-hand or by an older Stand-in). Both make a new video and keep the old ones. If a change needs a
+`viewport` or `zoom`, or when `captions` says there is no recording to add captions to (plans written by
+hand). Both update the demo's one video, once the new version is ready. If a change needs a
 re-recording, say so before running it, since it opens Chrome and does the whole demo again on the site.
 
 **1. The start and the end.** Top-level `leadInMs` is how long the first page shows before the first
@@ -168,14 +174,14 @@ caption and highlight. After `captions`, pass on anything its output says only a
 with effects. Then ask the person to watch the video and judge whether it looks right; don't
 claim to have checked that yourself.
 
-**Always end by saying where the new video is.** Take its full path from the recorder's "is ready" line
-(`Your video is ready: …`, or `Your video with captions is ready: …`) and give it as a Markdown link
-that opens it, with spaces written as `%20`, for example
-[fidelity.com-2026-11-29-09-41-captions.mp4](file:///Users/me/Movies/stand-in/fidelity.com-2026-11-29-09-41/fidelity.com-2026-11-29-09-41-captions.mp4).
-Say what it is (with captions, with effects, or the original). With the Stand-in extension, it also
-opens in VS Code by itself and is listed under its demo in the Stand-in sidebar (the Stand-in icon on
-the left of VS Code). Do this for
-every video you make, and if a run was cut short, link the `-incomplete` video and say so.
+**Always end by saying where the video is.** Take its full path from the recorder's line
+(`Your video is ready: …` or `Your video is updated: …`) and give it as a Markdown link that opens it,
+with spaces written as `%20`, for example
+[fidelity.com-2026-11-29-09-41.mp4](file:///Users/me/Movies/stand-in/fidelity.com-2026-11-29-09-41/fidelity.com-2026-11-29-09-41.mp4).
+Say what changed in it (captions added or taken off, re-recorded with effects). With the Stand-in
+extension, it also opens in VS Code by itself and is selected under its demo in the Stand-in sidebar
+(the Stand-in icon on the left of VS Code). Do this every time, and if a re-recording failed, say that
+the video was left as it was.
 
 ## When something doesn't work
 

@@ -15,11 +15,11 @@
 // After each site it checks that:
 //   - a playable H.264 video was made, and the recorder reported no problems;
 //   - everything stayed in the one recorded tab;
-//   - the replay plan has a step for each thing the visitor did (a missing one would break replay);
-//   - the plan isn't fragile, which today's replay might not show: it uses no id that changes on every
+//   - the plan has a step for each thing the visitor did (a missing one would break re-recording);
+//   - the plan isn't fragile, which today's re-recording might not show: it uses no id that changes on every
 //     visit, saves where each link goes, doesn't make a needed click optional, doesn't wait for a chat
 //     answer after a search, and has no extra click from pressing Enter (each one a problem Stand-in had);
-//   - the plan replays (as a rehearsal) and ends on the same page the recording did.
+//   - the plan re-records (as a rehearsal) and ends on the same page the recording did.
 //
 //   npm run site-sweep -- --check-plans .runs/site-sweep-<time>   re-checks saved plans, visiting nothing
 // Results go to .runs/site-sweep-<time>/report.md, grouped by kind of problem, with a screenshot of each
@@ -310,7 +310,7 @@ function visitor(page, did) {
 }
 
 // What the visitor did, as plan steps it should have produced.
-// `link`: a click on a web link that went somewhere, which must be found again on replay.
+// `link`: a click on a web link that went somewhere, which must be found again when re-recording.
 function expectedSteps(did) {
   const want = [];
   for (const d of did) {
@@ -356,13 +356,13 @@ const generatedId = id => /\d{3,}|[a-f0-9]{8,}|^(css|sc|jsx|ng|ember)-|__|^(?::r
 const idsIn = text => [].concat(text ?? []).filter(t => typeof t === 'string').flatMap(t => [...t.matchAll(/[#.]((?:\\.|[\w-])+)|\[id=["']?([^"'\]]+)/g)]).map(m => (m[1] ?? m[2]).replace(/\\/g, ''));
 const describe = t => t?.name ?? t?.label ?? t?.placeholder ?? t?.testId ?? t?.css ?? JSON.stringify(t);
 
-// Things that make a plan fragile even when today's replay happens to work. Each one is a problem Stand-in
+// Things that make a plan fragile even when today's re-recording happens to work. Each one is a problem Stand-in
 // once had; this keeps checking for them on every site.
 function planIssues(steps, did) {
   const issues = [];
   const {matched} = matchSteps(steps, did);
   for (const s of steps) {
-    // (A step replay may skip, such as closing an ad, can't break the replay.)
+    // (A step a re-recording may skip, such as closing an ad, can't break the re-recording.)
     const bad = s.optional ? [] : [s.target, s.around].flatMap(t => t && typeof t === 'object' ? [...idsIn(t.css), ...idsIn(t.frame)] : typeof t === 'string' ? idsIn(t) : [])
       .filter(generatedId);
     if (bad.length) issues.push(`uses a name the site makes up afresh on each visit (${bad.join(', ')}) in a ${s.action} step`);
@@ -370,7 +370,7 @@ function planIssues(steps, did) {
   for (const {want, step} of matched) {
     const t = step.target ?? {};
     if (want.link && t.role === 'link' && !t.href) issues.push(`link saved without where it goes: "${describe(t)}"`);
-    if (want.link && step.optional) issues.push(`a click the demo needs is optional, so replay may skip it: "${describe(t)}"`);
+    if (want.link && step.optional) issues.push(`a click the demo needs is optional, so re-recording may skip it: "${describe(t)}"`);
   }
   steps.forEach((s, i) => {
     const next = steps.slice(i + 1).find(n => n.action !== 'wait');
@@ -393,7 +393,7 @@ async function sweepSite(site, kind, options) {
   const first = await Promise.race([work, limit]);
   clearTimeout(timer);
   if (first !== 'limit') return first;
-  for (const child of [running.live, running.replay]) if (child?.exitCode === null) child.kill('SIGKILL');
+  for (const child of [running.live, running.rerecord]) if (child?.exitCode === null) child.kill('SIGKILL');
   await running.browser?.close().catch(() => {});
   const r = await Promise.race([work, sleep(15000).then(() => null)]);
   const result = r ?? {site, kind, did: [], problems: [], notes: [], output: ''};
@@ -453,11 +453,11 @@ async function checkOneSite(site, kind, {out, headless}, running) {
     const code = await withTimeout(live.exited, 30000, 'the recorder exiting');
     r.finishedAfterStop = (Date.now() - stoppedAt) / 1000;
     if (code !== 0) r.problems.push({type: 'recorder error', detail: /ERROR: ([^\n]*)/.exec(live.output)?.[1] ?? `exited ${code}`});
-    // stand-in/<demo>/<demo>-original.mp4 and <demo>-plan.json
+    // stand-in/<demo>/<demo>.mp4 and <demo>-plan.json
     const [demo] = (await readdir(join(cwd, 'stand-in')).catch(() => [])).filter(f => !f.startsWith('.'));
     demoFolder = demo ? join(cwd, 'stand-in', demo) : null;
     const files = demoFolder ? await readdir(demoFolder).catch(() => []) : [];
-    const video = files.find(f => f.endsWith('-original.mp4')), planFile = files.find(f => f.endsWith('-plan.json'));
+    const video = files.find(f => f.endsWith('.mp4') && !f.startsWith('.')), planFile = files.find(f => f.endsWith('-plan.json'));
     if (!video) r.problems.push({type: 'no video', detail: 'no video file was saved'});
     else {
       const bytes = await readFile(join(demoFolder, video));
@@ -479,21 +479,21 @@ async function checkOneSite(site, kind, {out, headless}, running) {
       if (missing.length) r.problems.push({type: 'plan is missing a step', detail: missing.join('; ')});
       const fragile = planIssues(plan.steps, r.did);
       if (fragile.length) r.problems.push({type: 'fragile plan', detail: fragile.join('; ')});
-      // Replay as a rehearsal, and check it ends on the page the recording ended on.
+      // Re-record as a rehearsal, and check it ends on the page the recording ended on.
       const end = new URL(r.finalUrl);
       const check = {...plan, steps: [...plan.steps,
         {action: 'waitFor', url: `${end.origin}${end.pathname}**`, timeout: 15000, note: 'site sweep: same page as the recording'}]};
       const checkPath = join(demoFolder, 'sweep-check-plan.json');
       await writeFile(checkPath, JSON.stringify(check, null, 2));
-      const replay = run(['effects', checkPath, '--rehearse', '--confirm-signed-in', ...(headless ? ['--headless'] : [])], cwd);
-      running.replay = replay.child;
-      const replayCode = await withTimeout(replay.exited, 300000, 'the replay').catch(error => { replay.child.kill('SIGKILL'); r.replayError = error.message; return -1; });
-      r.replayOutput = replay.output;
-      if (replayCode !== 0) {
-        const failed = /Step (\d+) of (\d+) failed: ([^\n]*)\n\s*([^\n]*)/.exec(replay.output);
+      const rerecord = run(['effects', checkPath, '--rehearse', '--confirm-signed-in', ...(headless ? ['--headless'] : [])], cwd);
+      running.rerecord = rerecord.child;
+      const rerecordCode = await withTimeout(rerecord.exited, 300000, 'the re-recording').catch(error => { rerecord.child.kill('SIGKILL'); r.rerecordError = error.message; return -1; });
+      r.rerecordOutput = rerecord.output;
+      if (rerecordCode !== 0) {
+        const failed = /Step (\d+) of (\d+) failed: ([^\n]*)\n\s*([^\n]*)/.exec(rerecord.output);
         const last = failed && +failed[1] === check.steps.length;
-        r.problems.push(last ? {type: 'replay ended on a different page', detail: `expected ${end.origin}${end.pathname}`}
-          : {type: 'replay failed', detail: failed ? `step ${failed[1]}: ${failed[3]} (${failed[4].trim()})` : (r.replayError ?? /ERROR: ([^\n]*)/.exec(replay.output)?.[1] ?? `exited ${replayCode}`)});
+        r.problems.push(last ? {type: 're-recording ended on a different page', detail: `expected ${end.origin}${end.pathname}`}
+          : {type: 're-recording failed', detail: failed ? `step ${failed[1]}: ${failed[3]} (${failed[4].trim()})` : (r.rerecordError ?? /ERROR: ([^\n]*)/.exec(rerecord.output)?.[1] ?? `exited ${rerecordCode}`)});
       }
     }
   } catch (error) {
@@ -584,7 +584,7 @@ function report(results) {
   }
   for (const r of by('problem')) {
     lines.push('', `## ${r.site}`, '', ...r.problems.map(p => `- ${p.type}: ${p.detail}`), ...(r.notes.length ? ['', 'Visitor notes:', ...r.notes.map(n => `- ${n}`)] : []),
-      '', '```', (r.output + (r.replayOutput ?? '')).trim().split('\n').slice(-30).join('\n'), '```');
+      '', '```', (r.output + (r.rerecordOutput ?? '')).trim().split('\n').slice(-30).join('\n'), '```');
   }
   return lines.join('\n') + '\n';
 }

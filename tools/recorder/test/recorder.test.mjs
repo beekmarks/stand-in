@@ -143,10 +143,9 @@ test('live instructions return if recording fails to start', async () => {
     await failed;
     await help.waitFor();
     assert.match(await help.locator('div').innerText(), /press Shift twice/);
-    // The original shortcut still works.
-    await page.keyboard.press('Control+Shift+Digit9');
+    await doubleShift(page);
     await waitForLiveState(page, 'recording');
-    await page.keyboard.press('Control+Shift+Digit9');
+    await doubleShift(page);
     await done;
   } finally { await ctx.close(); }
 });
@@ -419,11 +418,11 @@ test('only a quick double Shift starts recording, not typing or Shift-clicking',
 async function demoIn(cwd) {
   const [name] = (await readdir(join(cwd, 'stand-in'))).filter(n => !n.startsWith('.'));
   const folder = join(cwd, 'stand-in', name);
-  return {name, folder, plan: join(folder, `${name}-plan.json`), video: join(folder, `${name}-original.mp4`),
-    timeline: join(folder, `${name}-timeline.json`)};
+  return {name, folder, plan: join(folder, `${name}-plan.json`), video: join(folder, `${name}.mp4`),
+    footage: join(folder, '.footage.mp4'), timeline: join(folder, '.timeline.json')};
 }
 
-async function liveCli(name, html, extraArgs = [], {elsewhere = false} = {}) {
+async function liveCli(name, html, extraArgs = [], {elsewhere = false, status} = {}) {
   const server = createServer((_req, res) => { res.setHeader('Content-Type', 'text/html'); res.end(html); });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const url = `http://127.0.0.1:${server.address().port}/`;
@@ -438,7 +437,7 @@ async function liveCli(name, html, extraArgs = [], {elsewhere = false} = {}) {
   await writeFile(wrapper, `#!/bin/sh\nexec ${quoted} --headless=new --remote-debugging-port=${port} "$@"\n`, {mode: 0o755});
   const child = spawn(process.execPath, [join(root, 'tools/recorder/record.mjs'), url, '--chrome', wrapper, ...extraArgs],
     {cwd: elsewhere ? await mkdtemp(join(dir, 'start-')) : cwd, stdio: ['ignore', 'pipe', 'pipe'],
-      env: elsewhere ? {...process.env, STAND_IN_FOLDER: cwd} : process.env});
+      env: {...process.env, ...(elsewhere ? {STAND_IN_FOLDER: cwd} : {}), ...(status ? {STAND_IN_STATUS: status} : {})}});
   const run = {child, url, cwd, output: '', connected: null, exited: once(child, 'close'),
     async close() {
       if (child.exitCode === null) child.kill('SIGKILL');
@@ -474,12 +473,13 @@ test('the one-command CLI saves both files', {skip: process.platform === 'win32'
     const [code] = await run.exited;
     const output = run.output;
     assert.equal(code, 0, output);
-    // Everything in stand-in/, in a folder for the demo named after the site and the local time; each
-    // file is that name and what it is.
+    // Everything in stand-in/, in a folder for the demo named after the site and the local time: one video
+    // and its plan, and Stand-in's hidden working files (the footage captions are added to, and its timeline).
     const demo = await demoIn(cwd);
     assert.match(demo.name, /^127\.0\.0\.1-\d{4}-\d\d-\d\d-\d\d-\d\d$/);
     assert.deepEqual((await readdir(demo.folder)).sort(),
-      [`${demo.name}-original.mp4`, `${demo.name}-plan.json`, `${demo.name}-timeline.json`]);
+      ['.footage.mp4', '.timeline.json', '.video.json', `${demo.name}-plan.json`, `${demo.name}.mp4`]);
+    assert.deepEqual(JSON.parse(await readFile(join(demo.folder, '.video.json'), 'utf8')), {file: `${demo.name}.mp4`, captions: false});
     assert.deepEqual((await readdir(join(cwd, 'stand-in'))).sort(), ['.sessions', demo.name]);
     const videoBytes = await readFile(demo.video);
     assert.ok(videoBytes.length > 1000);
@@ -491,7 +491,7 @@ test('the one-command CLI saves both files', {skip: process.platform === 'win32'
     const real = await realpath(cwd);
     const there = join(real, 'stand-in', demo.name);
     assert.ok(output.includes(`The video will be saved in ${there}`), output);
-    assert.ok(output.includes(`Your video is ready: ${join(there, `${demo.name}-original.mp4`)}`), output);
+    assert.ok(output.includes(`Your video is ready: ${join(there, `${demo.name}.mp4`)}`), output);
     assert.ok(output.includes(`Plan: ${join(there, `${demo.name}-plan.json`)}`), output);
     const plan = JSON.parse(await readFile(demo.plan, 'utf8'));
     assert.equal(plan.profileDir, '../.sessions/stand-in');
@@ -500,7 +500,7 @@ test('the one-command CLI saves both files', {skip: process.platform === 'win32'
   } finally { await run.close(); }
 });
 
-test('a link that opens a new tab is recorded and replayed in the same tab', {skip: process.platform === 'win32', timeout: 90000}, async () => {
+test('a link that opens a new tab is recorded and re-recorded in the same tab', {skip: process.platform === 'win32', timeout: 90000}, async () => {
   const run = await liveCli('new-tab', `<script>document.write(location.search.includes('next')
     ? '<h1>Second page</h1><input aria-label="Notes">'
     : '<a href="/?next" target="_blank">Read more</a>')</script>`);
@@ -521,20 +521,20 @@ test('a link that opens a new tab is recorded and replayed in the same tab', {sk
     const plan = JSON.parse(await readFile(planPath, 'utf8'));
     assert.ok(plan.steps.some(s => s.action === 'click' && s.target?.name === 'Read more'));
     assert.ok(plan.steps.some(s => s.action === 'type' && s.text === 'hello'));
-    // Replay follows the link in the same tab too, so the typing step finds its box.
-    const replayed = join(cwd, 'replayed.mp4');
+    // Re-recording follows the link in the same tab too, so the typing step finds its box.
+    const rerecorded = join(cwd, 'rerecorded.mp4');
     const child = spawn(process.execPath, [join(root, 'tools/recorder/record.mjs'), 'effects', planPath, '--headless',
-      '--output', replayed], {cwd, stdio: ['ignore', 'pipe', 'pipe']});
+      '--output', rerecorded], {cwd, stdio: ['ignore', 'pipe', 'pipe']});
     let output = '';
     child.stdout.on('data', data => { output += data; });
     child.stderr.on('data', data => { output += data; });
-    const [replayCode] = await once(child, 'close');
-    assert.equal(replayCode, 0, output);
+    const [rerecordCode] = await once(child, 'close');
+    assert.equal(rerecordCode, 0, output);
     assert.match(output, /Your video is ready/);
   } finally { await run.close(); }
 });
 
-test('links in menus that open on hover or click are recorded and replayed', {skip: process.platform === 'win32', timeout: 120000}, async () => {
+test('links in menus that open on hover or click are recorded and re-recorded', {skip: process.platform === 'win32', timeout: 120000}, async () => {
   // Three common menus: CSS hover, a script on mouseenter, and a click toggle. Each item leads to a page
   // that says which link was followed.
   const html = `<style>
@@ -585,8 +585,8 @@ test('links in menus that open on hover or click are recorded and replayed', {sk
       let output = '';
       child.stdout.on('data', data => { output += data; });
       child.stderr.on('data', data => { output += data; });
-      const [replayCode] = await once(child, 'close');
-      return {code: replayCode, output};
+      const [rerecordCode] = await once(child, 'close');
+      return {code: rerecordCode, output};
     };
     const check = arrived => ({action: 'waitFor', target: {role: 'heading', name: `Arrived at ${arrived}`}, timeout: 5000});
     // As recorded.
@@ -654,7 +654,7 @@ test('recording works on a page that removes every listener while loading', {ski
   } finally { await run.close(); }
 });
 
-test('recording and replay work on a site that switches off eval', {skip: process.platform === 'win32', timeout: 90000}, async () => {
+test('recording and re-recording work on a site that switches off eval', {skip: process.platform === 'win32', timeout: 90000}, async () => {
   // Like americanexpress.com, which replaces eval with one that throws.
   const run = await liveCli('no-eval', `<script>window.eval = function monkeypatchedEval() { throw new Error('eval is disabled'); };</script>
     <button onclick="this.textContent = 'Clicked'">Click me</button>`);
@@ -672,8 +672,8 @@ test('recording and replay work on a site that switches off eval', {skip: proces
       '--headless', '--rehearse'], {cwd, stdio: ['ignore', 'pipe', 'pipe']});
     let output = '';
     child.stderr.on('data', data => { output += data; });
-    const [replayCode] = await once(child, 'close');
-    assert.equal(replayCode, 0, output);
+    const [rerecordCode] = await once(child, 'close');
+    assert.equal(rerecordCode, 0, output);
   } finally { await run.close(); }
 });
 
@@ -713,7 +713,7 @@ test('quitting Chrome while recording keeps the video', {skip: process.platform 
   } finally { await run.close(); }
 });
 
-test('one capture saves video and replayable actions after signed-in preparation', {timeout: 90000}, async () => {
+test('one capture saves a video and a plan that can be re-recorded after signed-in preparation', {timeout: 90000}, async () => {
   let actionCount = 0;
   const server = createServer((req, res) => {
     res.setHeader('Content-Type', 'text/html');
@@ -768,16 +768,16 @@ test('one capture saves video and replayable actions after signed-in preparation
       assert.ok(saved.steps.some(s => s.action === 'click' && s.target?.name === 'Next'));
       assert.ok(saved.steps.some(s => s.action === 'type' && s.target?.frame === '#demo-frame' && s.text === 'hello' && s.clear));
       assert.ok(saved.steps.some(s => s.action === 'click' && s.target?.frame === '#demo-frame' && s.target?.name === 'Send'));
-      assert.doesNotMatch(JSON.stringify(saved.steps), /exclude me|Digit9|ControlOrMeta\+9|"Shift"/);
+      assert.doesNotMatch(JSON.stringify(saved.steps), /exclude me|"Shift"/);
       saved.steps.unshift(
-        {action: 'caption', text: 'A replay caption'},
+        {action: 'caption', text: 'A re-recorded caption'},
         {action: 'highlight', target: {role: 'link', name: 'Next'}, ms: 1000},
       );
     } finally { await ctx.close(); }
     const script = join(root, 'tools/recorder/record.mjs');
-    // A plan you recorded replays without being asked to confirm it, edited or not; one from elsewhere is
+    // A plan you recorded is re-recorded without being asked to confirm it, edited or not; one from elsewhere is
     // asked about.
-    // (Not spawnSync: this process is also the web server the replay needs.)
+    // (Not spawnSync: this process is also the web server the re-recording needs.)
     const rehearse = async () => {
       const child = spawn(process.execPath, [script, 'effects', planPath, '--headless', '--rehearse'], {stdio: ['ignore', 'pipe', 'pipe']});
       let output = '';
@@ -795,15 +795,15 @@ test('one capture saves video and replayable actions after signed-in preparation
     const refused = spawnSync(process.execPath, [script, 'effects', fromElsewhere, '--headless', '--rehearse'], {encoding: 'utf8'});
     assert.notEqual(refused.status, 0);
     assert.match(refused.stderr, /didn't record this plan here.*\n.*explicit approval/);
-    const replayVideo = join(dir, 'replayed.mp4');
-    const child = spawn(process.execPath, [script, 'effects', planPath, '--headless', '--confirm-signed-in', '--output', replayVideo],
+    const rerecordVideo = join(dir, 'rerecorded.mp4');
+    const child = spawn(process.execPath, [script, 'effects', planPath, '--headless', '--confirm-signed-in', '--output', rerecordVideo],
       {stdio: ['ignore', 'pipe', 'pipe']});
     let output = '';
     child.stdout.on('data', data => { output += data; });
     child.stderr.on('data', data => { output += data; });
     const [code] = await once(child, 'close');
     assert.equal(code, 0, output);
-    const video = await readFile(replayVideo);
+    const video = await readFile(rerecordVideo);
     assert.ok(video.length > 1000);
     const check = await browser.newPage();
     try {
@@ -812,7 +812,7 @@ test('one capture saves video and replayable actions after signed-in preparation
         video.src = `data:video/mp4;base64,${data}`;
         await new Promise((resolve, reject) => {
           video.onloadedmetadata = resolve;
-          video.onerror = () => reject(new Error('Replay MP4 could not be decoded'));
+          video.onerror = () => reject(new Error('Re-recorded MP4 could not be decoded'));
         });
         video.currentTime = 4; // after the three-second hold on the first page
         await new Promise(resolve => { video.onseeked = resolve; });
@@ -826,12 +826,12 @@ test('one capture saves video and replayable actions after signed-in preparation
         for (let i = 0; i < pixels.length; i += 4) if (pixels[i] < 80 && pixels[i + 1] < 80 && pixels[i + 2] < 80) dark++;
         return dark;
       }, video.toString('base64'));
-      assert.ok(darkPixels > 200, `Replay caption was not visible (${darkPixels} dark pixels)`);
+      assert.ok(darkPixels > 200, `Re-recorded caption was not visible (${darkPixels} dark pixels)`);
     } finally { await check.close(); }
-    // Still not asked about after another replay.
+    // Still not asked about after another re-recording.
     const again = await rehearse();
     assert.equal(again.code, 0, again.output);
-    assert.equal(actionCount, 5); // recording, the rehearsals of the recorded and edited plan, the replay, the last rehearsal
+    assert.equal(actionCount, 5); // recording, the rehearsals of the recorded and edited plan, the re-recording, the last rehearsal
   } finally {
     await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
   }
@@ -1091,18 +1091,18 @@ test('pointing that opens a menu kept above the page until then is recorded', {t
     const steps = JSON.parse(await readFile(planPath, 'utf8')).steps.filter(s => s.action !== 'wait');
     assert.deepEqual(steps.map(s => [s.action, s.target]), [['hover', {testId: 'AccountsTrade'}],
       ['click', {role: 'link', name: 'Portfolio', href: '/portfolio'}]], JSON.stringify(steps));
-    // Pointing only to reach the click: replay carries on without it, since the click opens the menu itself.
+    // Pointing only to reach the click: re-recording carries on without it, since the click opens the menu itself.
     assert.equal(steps[0].optional, true, JSON.stringify(steps));
-    // Replay opens the menu before clicking, even without the pointing step: a link parked off the page
+    // Re-recording opens the menu before clicking, even without the pointing step: a link parked off the page
     // can't be clicked where it is.
     const {Actor} = await import('../record.mjs');
     for (const run of [steps, steps.slice(1)]) {
-      const replayPage = await ctx.newPage();
-      await replayPage.goto(`http://127.0.0.1:${server.address().port}/`);
-      const actor = new Actor(replayPage, {viewport: {width: 1000, height: 700}, pace: 'brisk'});
+      const rerecordPage = await ctx.newPage();
+      await rerecordPage.goto(`http://127.0.0.1:${server.address().port}/`);
+      const actor = new Actor(rerecordPage, {viewport: {width: 1000, height: 700}, pace: 'brisk'});
       for (const step of run) await actor.run(step, 5000);
-      await replayPage.waitForURL(/portfolio/, {timeout: 3000});
-      await replayPage.close();
+      await rerecordPage.waitForURL(/portfolio/, {timeout: 3000});
+      await rerecordPage.close();
     }
   } finally {
     await ctx.close();
@@ -1260,32 +1260,32 @@ test('links are found by where they go when names repeat or change', {timeout: 6
     // A very long address keeps just the page it goes to.
     assert.equal(forgot.target.href, '/ap/forgotpassword', JSON.stringify(forgot));
 
-    // Replay picks the "Warnings" link that goes to the same place, not the first one on the page.
+    // Re-recording picks the "Warnings" link that goes to the same place, not the first one on the page.
     const {Actor} = await import('../record.mjs');
-    const replayPage = await ctx.newPage();
-    const actor = new Actor(replayPage, {viewport: {width: 1000, height: 700}, pace: 'brisk'});
-    await replayPage.goto(url);
+    const rerecordPage = await ctx.newPage();
+    const actor = new Actor(rerecordPage, {viewport: {width: 1000, height: 700}, pace: 'brisk'});
+    await rerecordPage.goto(url);
     await actor.run({action: 'click', target: {role: 'link', name: 'Warnings', href: '/warnings'}}, 5000);
-    await replayPage.waitForURL(/\/warnings$/);
+    await rerecordPage.waitForURL(/\/warnings$/);
     // A link whose address now carries different tracking codes is still the one picked.
-    await replayPage.goto(url);
-    await replayPage.evaluate(() => { document.querySelectorAll('a')[5].setAttribute('href', '/start/now?utm_source=new&id=5&_ga=1.1'); });
+    await rerecordPage.goto(url);
+    await rerecordPage.evaluate(() => { document.querySelectorAll('a')[5].setAttribute('href', '/start/now?utm_source=new&id=5&_ga=1.1'); });
     await actor.run({action: 'click', target: {role: 'link', name: 'Get started', href: '/start/now?id=5'}}, 5000);
-    await replayPage.waitForURL(/\/start\/now/);
+    await rerecordPage.waitForURL(/\/start\/now/);
     // A link to just the site's address isn't confused with every other link on the site.
-    await replayPage.goto(url);
-    await replayPage.evaluate(href => { document.body.insertAdjacentHTML('beforeend', `<a href="${href}other">Other page</a>`); }, url);
+    await rerecordPage.goto(url);
+    await rerecordPage.evaluate(href => { document.body.insertAdjacentHTML('beforeend', `<a href="${href}other">Other page</a>`); }, url);
     await assert.rejects(actor.run({action: 'click', target: {role: 'link', name: 'Home page', href: url.replace(/\/$/, '')}}, 2500));
-    assert.equal(replayPage.url(), url);
+    assert.equal(rerecordPage.url(), url);
     // And finds a link whose name has changed since, by where it goes.
-    await replayPage.goto(url);
+    await rerecordPage.goto(url);
     await actor.run({action: 'click', target: {role: 'link', name: 'Downtown Dallas Cloudy 53°', href: '/dallas'}}, 4000);
-    await replayPage.waitForURL(/\/dallas$/);
+    await rerecordPage.waitForURL(/\/dallas$/);
     // A name that also matches something going elsewhere ("01" matches any number) still finds the link
     // that goes to the recorded address.
-    await replayPage.goto(url);
+    await rerecordPage.goto(url);
     await actor.run({action: 'click', target: {role: 'link', name: '01', href: '/claims'}}, 4000);
-    await replayPage.waitForURL(/\/claims$/);
+    await rerecordPage.waitForURL(/\/claims$/);
   } finally {
     await ctx.close();
     server.close();
@@ -1385,7 +1385,7 @@ test('cookie buttons and search boxes are recognised in other languages', {timeo
     await done;
     const steps = JSON.parse(await readFile(planPath, 'utf8')).steps;
     const accept = steps.find(s => s.action === 'click');
-    // "Accept all" closes a cookie notice, which may not appear again on replay.
+    // "Accept all" closes a cookie notice, which may not appear again when re-recording.
     assert.equal(accept.optional, true, JSON.stringify(accept));
     // A pause after a search is an ordinary wait, in German too.
     assert.ok(!steps.some(s => s.action === 'waitForStable'), JSON.stringify(steps));
@@ -1471,9 +1471,9 @@ test('capture avoids generated ids and treats clicks in pop-up frames as optiona
     // React's ids ("_R_5l7d_") and random tokens ("WBVvC") change on every visit, so they're not used.
     assert.doesNotMatch(JSON.stringify(clicks), /_R_5l7d_|WBVvC/);
     assert.ok(!clicks[0].optional);
-    // A click on plain text is incidental: skipped on replay if the text isn't there.
+    // A click on plain text is incidental: skipped when re-recording if the text isn't there.
     assert.equal(clicks[1].optional, true, JSON.stringify(clicks[1]));
-    // The frame floats over the page like a paywall or offer, which may not appear on replay.
+    // The frame floats over the page like a paywall or offer, which may not appear when re-recording.
     assert.equal(clicks[2].optional, true, JSON.stringify(clicks[2]));
     assert.equal(clicks[2].target.frame, 'iframe[src^="/offer"]');
   } finally {
@@ -1538,15 +1538,15 @@ test('capture copes with banners, repeated links, web components, frames and sel
     assert.ok(scroll && !scroll.target && scroll.by > 300, JSON.stringify(steps));
 
     // The plan finds the same elements again, even when the select's label has changed.
-    const replayPage = await ctx.newPage();
-    await replayPage.goto(url);
-    await replayPage.evaluate(() => { document.querySelector('#period option[value="12"]').textContent = '5pm Sun, Nov 22'; });
+    const rerecordPage = await ctx.newPage();
+    await rerecordPage.goto(url);
+    await rerecordPage.evaluate(() => { document.querySelector('#period option[value="12"]').textContent = '5pm Sun, Nov 22'; });
     const {Actor} = await import('../record.mjs');
-    const actor = new Actor(replayPage, {viewport: {width: 1000, height: 700}, pace: 'brisk'});
+    const actor = new Actor(rerecordPage, {viewport: {width: 1000, height: 700}, pace: 'brisk'});
     for (const step of steps) {
       try { await actor.run(step, step.timeout ?? 5000); } catch (error) { if (!step.optional) throw error; }
     }
-    const state = await replayPage.evaluate(() => ({...document.body.dataset, period: document.querySelector('#period').value,
+    const state = await rerecordPage.evaluate(() => ({...document.body.dataset, period: document.querySelector('#period').value,
       code: document.querySelector('code-box').shadowRoot.querySelector('.content').innerText, cookies: !!document.querySelector('#cookies'),
       scrolled: scrollY}));
     assert.deepEqual({...state, scrolled: state.scrolled > 300},
@@ -1557,7 +1557,7 @@ test('capture copes with banners, repeated links, web components, frames and sel
   }
 });
 
-test('a pop-up that is already gone on replay is skipped quickly', {timeout: 30000}, async () => {
+test('a pop-up that is already gone when re-recording is skipped quickly', {timeout: 30000}, async () => {
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
   try {
@@ -1575,7 +1575,7 @@ test('a pop-up that is already gone on replay is skipped quickly', {timeout: 300
   } finally { await ctx.close(); }
 });
 
-test('replay clicks only whole-word names, and copes with menus that close and clicks a page ignores', {timeout: 60000}, async () => {
+test('re-recording clicks only whole-word names, and copes with menus that close and clicks a page ignores', {timeout: 60000}, async () => {
   const server = createServer((req, res) => {
     res.setHeader('Content-Type', 'text/html');
     if (req.url === '/next') return res.end('<h1>Next page</h1>');
@@ -1613,12 +1613,12 @@ test('replay clicks only whole-word names, and copes with menus that close and c
   } finally { await ctx.close(); await new Promise(resolve => server.close(resolve)); }
 });
 
-test('a failed replay explains the step in plain words and keeps the video so far', {timeout: 90000}, async () => {
+test('a failed re-recording explains the step in plain words, makes no video, and keeps what it got through', {timeout: 90000}, async () => {
   const server = createServer((_req, res) => { res.setHeader('Content-Type', 'text/html'); res.end('<button>Start</button>'); });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  const cwd = join(dir, 'failing-replay');
-  await mkdir(join(cwd, 'demos'), {recursive: true});
-  const planPath = join(cwd, 'demos', 'checkout.json');
+  const cwd = join(dir, 'failing-rerecord');
+  await mkdir(join(cwd, 'plans'), {recursive: true});
+  const planPath = join(cwd, 'plans', 'checkout.json');
   await writeFile(planPath, JSON.stringify({url: `http://127.0.0.1:${server.address().port}/`, viewport: {width: 640, height: 480},
     steps: [{action: 'click', target: {role: 'button', name: 'Start'}}, {action: 'click', target: {role: 'button', name: 'Pay now'}, timeout: 1500}]}));
   try {
@@ -1631,16 +1631,18 @@ test('a failed replay explains the step in plain words and keeps the video so fa
     assert.notEqual(code, 0);
     assert.match(output, /2\/2 {2}click the button “Pay now”/);
     assert.match(output, /Step 2 of 2 failed: click the button “Pay now”\n {2}Couldn't find the button “Pay now” on the page within 2 seconds\./);
-    assert.match(output, /edit step 2 in demos\/checkout\.json/);
+    assert.match(output, /edit step 2 in plans\/checkout\.json/);
     assert.doesNotMatch(output, /\n\s+at .*\.m?js:\d+/, 'No stack trace for a problem the person can fix');
-    assert.match(output, /Saved what was recorded before the problem: \S*\/recordings\/checkout-effects-incomplete\.mp4/);
-    assert.ok((await readFile(join(cwd, 'recordings', 'checkout-effects-incomplete.mp4'))).length > 1000);
+    // A plan outside stand-in/ is re-recorded into stand-in/<its name>/.
+    assert.match(output, /No video was made\. What the re-recording got through: \S*\/stand-in\/checkout\/\.last-attempt\.mp4/);
+    assert.ok((await readFile(join(cwd, 'stand-in', 'checkout', '.last-attempt.mp4'))).length > 1000);
+    assert.equal(existsSync(join(cwd, 'stand-in', 'checkout', 'checkout.mp4')), false);
   } finally { await new Promise(resolve => server.close(resolve)); }
 });
 
 test('command-line mistakes get one plain sentence, not a stack trace', () => {
   const script = join(root, 'tools/recorder/record.mjs');
-  const missing = spawnSync(process.execPath, [script, 'replay', join(dir, 'nope.json')] /* the old word still works */, {encoding: 'utf8'});
+  const missing = spawnSync(process.execPath, [script, 'effects', join(dir, 'nope.json')], {encoding: 'utf8'});
   assert.notEqual(missing.status, 0);
   assert.match(missing.stderr, /There is no plan at .*nope\.json/);
   assert.doesNotMatch(missing.stderr, /\n\s+at /);
@@ -1684,7 +1686,7 @@ test('a plan can set the cursor, click effects, caption size and the pause after
 });
 
 test('a new page is not held still by a font that never finishes loading', {timeout: 120000}, async () => {
-  // Some sites ask for a font that never arrives. Replay used to wait 3 seconds for it on every new page.
+  // Some sites ask for a font that never arrives. Re-recording mustn't wait 3 seconds for it on every new page.
   const server = createServer((req, res) => {
     if (req.url.startsWith('/font')) return; // never answers
     res.setHeader('Content-Type', 'text/html');
@@ -1728,7 +1730,7 @@ test('a caption stays on screen across pages until the next one', async () => {
     await actor.run({action: 'caption', text: 'Open the next page'}, 3000);
     const began = Date.now();
     await actor.run({action: 'click', target: {role: 'link', name: 'Next'}}, 3000);
-    await actor.settle(began); // as replay does after each step
+    await actor.settle(began); // as re-recording does after each step
     await page.waitForURL(/caption-b/);
     const shown = await page.evaluate(() => {
       const cap = document.querySelector('demo-overlay')?.shadowRoot.querySelector('.cap');
@@ -1746,7 +1748,7 @@ test('hesitations are shortened in the plan, but waits for answers are not', () 
   b.add({kind: 'click', target: link, t: 14700}, null); // 2.5 s: kept as it was
   const steps = b.finish(15000);
   const waits = steps.filter(s => s.action === 'wait');
-  assert.equal(waits[0].ms, 1000, 'a second of it is kept, so the replay moves briskly');
+  assert.equal(waits[0].ms, 1000, 'a second of it is kept, so the re-recording moves briskly');
   assert.match(waits[0].note, /paused 11\.2s.*shortened/);
   assert.equal(waits.length, 1, 'short pauses need no wait step');
 });
@@ -1804,12 +1806,12 @@ test('pauses in a live video are shortened; motion is kept', {timeout: 90000}, a
   } finally { await ctx.close(); }
 });
 
-test('Ctrl+C during a replay keeps the video so far', {skip: process.platform === 'win32', timeout: 90000}, async () => {
+test('Ctrl+C during a re-recording keeps what it got through, and makes no video', {skip: process.platform === 'win32', timeout: 90000}, async () => {
   const server = createServer((_req, res) => { res.setHeader('Content-Type', 'text/html'); res.end('<button>Start</button>'); });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  const cwd = join(dir, 'replay-ctrl-c');
-  await mkdir(join(cwd, 'demos'), {recursive: true});
-  const planPath = join(cwd, 'demos', 'long.json');
+  const cwd = join(dir, 'rerecord-ctrl-c');
+  await mkdir(cwd, {recursive: true});
+  const planPath = join(cwd, 'long.json');
   await writeFile(planPath, JSON.stringify({url: `http://127.0.0.1:${server.address().port}/`, viewport: {width: 640, height: 480},
     steps: [{action: 'click', target: {role: 'button', name: 'Start'}}, {action: 'wait', ms: 60000}]}));
   try {
@@ -1827,21 +1829,32 @@ test('Ctrl+C during a replay keeps the video so far', {skip: process.platform ==
     child.kill('SIGINT');
     await exited;
     assert.match(output, /Stopped with Ctrl\+C/);
-    assert.match(output, /Saved what was recorded before the problem: \S*\/recordings\/long-effects-incomplete\.mp4/);
-    assert.ok((await readFile(join(cwd, 'recordings', 'long-effects-incomplete.mp4'))).includes('avcC'));
-    assert.equal(existsSync(join(cwd, 'recordings', 'long-effects.mp4')), false);
+    assert.match(output, /What the re-recording got through: \S*\/stand-in\/long\/\.last-attempt\.mp4/);
+    assert.ok((await readFile(join(cwd, 'stand-in', 'long', '.last-attempt.mp4'))).includes('avcC'));
+    assert.equal(existsSync(join(cwd, 'stand-in', 'long', 'long.mp4')), false);
   } finally { await new Promise(resolve => server.close(resolve)); }
 });
 
-test('adding captions puts them, and the pauses, in the original video, without visiting the site', {skip: process.platform === 'win32', timeout: 120000}, async () => {
-  const run = await liveCli('polish', `<body style="margin:0;background:#fff">
+test('adding captions puts them, and the pauses, in the demo\'s video, without visiting the site', {skip: process.platform === 'win32', timeout: 120000}, async () => {
+  // What the VS Code sidebar is told, at each stage.
+  const statusPath = join(dir, 'captions-status.json');
+  const reported = async () => JSON.parse(await readFile(statusPath, 'utf8'));
+  const run = await liveCli('captions', `<body style="margin:0;background:#fff">
     <button onclick="document.body.style.background='#9cf'">One</button>
-    <button onclick="document.body.style.background='#fc9'">Two</button></body>`);
+    <button onclick="document.body.style.background='#fc9'">Two</button></body>`, [], {status: statusPath});
   const {page, cwd} = run;
   try {
     await page.waitForTimeout(500);
+    // Ready, and not recording until Shift is pressed twice.
+    assert.equal((await reported()).state, 'ready');
     await doubleShift(page);
     await waitForLiveState(page, 'recording');
+    const recordingNow = await reported();
+    assert.equal(recordingNow.state, 'recording');
+    assert.ok(Date.now() - recordingNow.since < 10000);
+    // The video is marked as still being made, so the sidebar won't offer it yet.
+    const during = await demoIn(cwd);
+    assert.match(await readFile(`${during.video}.making`, 'utf8'), /^\d+$/);
     await page.waitForTimeout(1000);
     await page.getByRole('button', {name: 'One'}).click();
     await page.waitForTimeout(4500);
@@ -1850,12 +1863,15 @@ test('adding captions puts them, and the pauses, in the original video, without 
     await doubleShift(page);
     const [code] = await run.exited;
     assert.equal(code, 0, run.output);
+    // Then the video was finished, with its progress, and is no longer marked as being made.
+    assert.deepEqual([(await reported()).state, (await reported()).percent], ['finishing', 100]);
+    assert.equal(existsSync(`${(await demoIn(cwd)).video}.making`), false);
   } finally { await run.close(); }
   const demo = await demoIn(cwd);
   const timelineText = await readFile(demo.timeline, 'utf8');
   // Compact, one moment per line, and says not to edit it.
   assert.match(timelineText, new RegExp(`^\\{\\n"DO NOT EDIT": "Stand-in uses this file to add captions to the video\\. Put captions and pauses in the plan instead: ${demo.name.replace(/\./g, '\\.')}-plan\\.json"`));
-  assert.match(timelineText, new RegExp(`\\n"video": "${demo.name.replace(/\./g, '\\.')}-original\\.mp4"`));
+  assert.match(timelineText, /\n"video": "\.footage\.mp4",\n"source": "recording",\n/);
   assert.match(timelineText, /\n\[\d+(\.\d+)?,"click",\{"role":"button","name":"One"\}\],?\n/);
   const {readTimeline} = await import('../record.mjs');
   const timeline = readTimeline(JSON.parse(timelineText));
@@ -1875,22 +1891,25 @@ test('adding captions puts them, and the pauses, in the original video, without 
   plan.pace = 'brisk';
   await writeFile(planFile, JSON.stringify(plan, null, 2));
   const chrome = await findChrome(process.env.CHROME_PATH);
-  const polished = spawnSync(process.execPath, [join(root, 'tools/recorder/record.mjs'), 'captions', planFile, '--chrome', chrome],
-    {cwd, encoding: 'utf8', timeout: 90000});
-  assert.equal(polished.status, 0, polished.stderr);
-  assert.match(polished.stderr, /Your video with captions is ready: .*-captions\.mp4 \(0:\d\d\)/);
-  assert.match(polished.stderr, /only happen when you re-record with effects: highlight/);
-  assert.match(polished.stderr, /only apply when you re-record with effects: pace/);
-  const out = join(demo.folder, `${demo.name}-captions.mp4`);
-  // Choosing the timeline instead of the plan polishes with the plan it names, and a caption put in the
-  // timeline by mistake gets a warning.
+  const captioned = spawnSync(process.execPath, [join(root, 'tools/recorder/record.mjs'), 'captions', planFile, '--chrome', chrome],
+    {cwd, encoding: 'utf8', timeout: 90000, env: {...process.env, STAND_IN_STATUS: statusPath}});
+  assert.deepEqual([(await reported()).state, (await reported()).percent], ['captions', 100]);
+  assert.equal(captioned.status, 0, captioned.stderr);
+  // The demo's one video is updated: no new file.
+  assert.match(captioned.stderr, new RegExp(`Your video is updated: .*${demo.name.replace(/\./g, '\\.')}\\.mp4 \\(0:\\d\\d\\)`));
+  assert.deepEqual((await readdir(demo.folder)).filter(f => f.endsWith('.mp4')).sort(), ['.footage.mp4', `${demo.name}.mp4`]);
+  assert.equal(JSON.parse(await readFile(join(demo.folder, '.video.json'), 'utf8')).captions, true);
+  assert.match(captioned.stderr, /only happen when you re-record with effects: highlight/);
+  assert.match(captioned.stderr, /only apply when you re-record with effects: pace/);
+  const out = demo.video;
+  // A caption put in the timeline by mistake gets a warning.
   const edited = JSON.parse(timelineText);
   edited.moments.splice(1, 0, {action: 'caption', text: 'Oops'});
   await writeFile(demo.timeline, JSON.stringify(edited, null, 2));
-  const again = spawnSync(process.execPath, [join(root, 'tools/recorder/record.mjs'), 'polish', demo.timeline, '--chrome', chrome] /* the old word still works */,
+  const again = spawnSync(process.execPath, [join(root, 'tools/recorder/record.mjs'), 'captions', planFile, '--chrome', chrome],
     {cwd, encoding: 'utf8', timeout: 90000});
   assert.equal(again.status, 0, again.stderr);
-  assert.match(again.stderr, /-captions-2\.mp4/);
+  assert.doesNotMatch(again.stderr, /-captions/);
   assert.match(again.stderr, /was changed, and Stand-in ignores what was added to it\. Put captions and pauses in the plan: .*-plan\.json/);
   const bytes = await readFile(out);
   const server = createServer((req, res) => {
@@ -1935,10 +1954,20 @@ test('adding captions puts them, and the pauses, in the original video, without 
     // 1.5 s at the end (tailMs).
     assert.ok(look.duration - firstOrange > 1.2 && look.duration - firstOrange < 3, `${look.duration - firstOrange} s after the last click`);
   } finally { await check.close(); await new Promise(resolve => server.close(resolve)); }
+  // Taking the captions out of the plan takes them off the video: it goes back to the recording.
+  const bare = JSON.parse(await readFile(planFile, 'utf8'));
+  bare.steps = bare.steps.filter(s => s.action !== 'caption');
+  await writeFile(planFile, JSON.stringify(bare, null, 2));
+  const removed = spawnSync(process.execPath, [join(root, 'tools/recorder/record.mjs'), 'captions', planFile, '--chrome', chrome],
+    {cwd, encoding: 'utf8', timeout: 90000});
+  assert.equal(removed.status, 0, removed.stderr);
+  assert.match(removed.stderr, /no captions; taking them off/);
+  assert.ok((await readFile(demo.video)).equals(await readFile(demo.footage)));
+  assert.equal(JSON.parse(await readFile(join(demo.folder, '.video.json'), 'utf8')).captions, false);
 });
 
-test('polish finds the recorded steps in a plan that was edited, and says when there is nothing to polish', async () => {
-  const {matchTimeline, polishPlan} = await import('../record.mjs');
+test('adding captions finds the recorded steps in a plan that was edited, and says when there is no recording', async () => {
+  const {matchTimeline, captionPlan} = await import('../record.mjs');
   const a = {role: 'link', name: 'Products'}, b = {role: 'button', name: 'Search'}, c = {label: 'Query'};
   const recorded = [{action: 'click', target: a, at: 1}, {action: 'wait', at: 2}, {action: 'type', target: c, at: 4},
     {action: 'click', target: b, at: 6}, {action: 'scroll', at: 8}];
@@ -1946,15 +1975,15 @@ test('polish finds the recorded steps in a plan that was edited, and says when t
   const steps = [{action: 'caption', text: 'Hello'}, {action: 'click', target: a}, {action: 'wait', ms: 2500},
     {action: 'type', target: {placeholder: 'Search…'}}, {action: 'highlight', target: b}, {action: 'click', target: b}];
   assert.deepEqual(matchTimeline(steps, recorded), [null, 1, null, 4, null, 6]);
-  const work = polishPlan({steps}, recorded);
+  const work = captionPlan({steps}, recorded);
   assert.deepEqual(work.waits, [{from: 1, to: 4, ms: 2500}]);
   assert.deepEqual(work.captions, [{from: null, to: 1, text: 'Hello', hide: {done: 1, next: 4}}]);
   assert.deepEqual(work.unmatched, {highlight: 1});
   const plan = join(dir, 'never-recorded.json');
   await writeFile(plan, JSON.stringify({url: 'https://example.com/', steps: []}));
-  const result = spawnSync(process.execPath, [join(root, 'tools/recorder/record.mjs'), 'polish', plan], {cwd: dir, encoding: 'utf8'});
+  const result = spawnSync(process.execPath, [join(root, 'tools/recorder/record.mjs'), 'captions', plan], {cwd: dir, encoding: 'utf8'});
   assert.equal(result.status, 1);
-  assert.match(result.stderr, /no original video to add captions to.*re-record it with effects instead/s);
+  assert.match(result.stderr, /no recording to add captions to.*re-record it with effects instead/s);
 });
 
 test('a caption goes once the action after it is done, unless it is told to stay', async () => {
@@ -1979,39 +2008,53 @@ test('a caption goes once the action after it is done, unless it is told to stay
   assert.deepEqual([...captionEnds(steps)], [[0, 2], [3, 6], [8, null], [10, null], [13, null]]);
 });
 
-test('replays go beside their plan in stand-in/, and sign-ins and plans from the old folders keep working', {timeout: 90000}, async () => {
+test('re-recording a demo updates its one video, and keeps it when the re-recording fails', {timeout: 150000}, async () => {
   const cwd = join(dir, 'layout');
-  await mkdir(join(cwd, '.sessions', 'stand-in'), {recursive: true});
-  await writeFile(join(cwd, '.sessions', 'approved-plans.json'), '{}\n');
+  await mkdir(join(cwd, 'stand-in', '.sessions', 'stand-in'), {recursive: true});
   const page = pathToFileURL(join(dir, 'layout-page.html')).href;
   await writeFile(join(dir, 'layout-page.html'), '<button onclick="this.textContent=\'Done\'">Go</button>');
   const steps = [{action: 'click', target: {role: 'button', name: 'Go'}}];
-  // A plan from before stand-in/: demos/old.json, signed in with .sessions/ beside demos/.
-  await mkdir(join(cwd, 'demos'), {recursive: true});
-  await writeFile(join(cwd, 'demos', 'old.json'), JSON.stringify({url: page, profileDir: '../.sessions/stand-in', steps}));
-  // One in the new layout.
   const folder = join(cwd, 'stand-in', 'example.com-2026-11-29-06-30');
   await mkdir(folder, {recursive: true});
   const plan = join(folder, 'example.com-2026-11-29-06-30-plan.json');
   await writeFile(plan, JSON.stringify({url: page, viewport: {width: 640, height: 360}, profileDir: '../.sessions/stand-in', steps}));
   const chrome = await findChrome(process.env.CHROME_PATH);
-  const replay = (file, ...more) => spawnSync(process.execPath, [join(root, 'tools/recorder/record.mjs'), 'effects', file,
-    '--headless', '--confirm-signed-in', '--chrome', chrome, ...more], {cwd, encoding: 'utf8', timeout: 80000});
-  const made = replay(plan);
+  const statusPath = join(dir, 'layout-status.json');
+  const rerecord = (file, ...more) => spawnSync(process.execPath, [join(root, 'tools/recorder/record.mjs'), 'effects', file,
+    '--headless', '--confirm-signed-in', '--chrome', chrome, ...more], {cwd, encoding: 'utf8', timeout: 80000,
+    env: {...process.env, STAND_IN_STATUS: statusPath}});
+  const made = rerecord(plan);
   assert.equal(made.status, 0, made.stderr);
-  // The sign-ins moved into stand-in/, once.
-  assert.match(made.stderr, /Moved your browser sign-ins from .*\.sessions to .*stand-in.\.sessions/);
-  assert.equal(existsSync(join(cwd, '.sessions')), false);
-  assert.ok(existsSync(join(cwd, 'stand-in', '.sessions', 'stand-in')));
-  assert.ok(existsSync(join(cwd, 'stand-in', '.sessions', 'approved-plans.json')));
-  assert.ok((await readFile(join(folder, 'example.com-2026-11-29-06-30-effects.mp4'))).includes('avcC'));
-  const again = replay(plan);
+  // The sidebar was last told the video was being finished.
+  assert.deepEqual(JSON.parse(await readFile(statusPath, 'utf8')).state, 'finishing');
+  // The demo's one video, made from the re-recording, which is kept (hidden) with its timeline.
+  const video = join(folder, 'example.com-2026-11-29-06-30.mp4');
+  assert.ok((await readFile(video)).includes('avcC'));
+  assert.match(await readFile(join(folder, '.timeline.json'), 'utf8'), /"source": "re-recording",\n"moments": \[\n\[\d+(\.\d+)?,"click",\{"role":"button","name":"Go"\}\]\n/);
+  // Re-recording again updates the same video; captions in the plan are added to it afterwards.
+  await writeFile(plan, JSON.stringify({url: page, viewport: {width: 640, height: 360}, profileDir: '../.sessions/stand-in',
+    steps: [{action: 'caption', text: 'Press Go'}, ...steps]}));
+  const again = rerecord(plan);
   assert.equal(again.status, 0, again.stderr);
-  assert.doesNotMatch(again.stderr, /Moved your browser sign-ins/);
-  assert.ok(existsSync(join(folder, 'example.com-2026-11-29-06-30-effects-2.mp4')));
-  // The old plan finds its sign-ins in their new place.
-  const old = replay(join(cwd, 'demos', 'old.json'), '--rehearse');
-  assert.equal(old.status, 0, old.stderr);
+  assert.match(again.stderr, /Your video is updated: .*example\.com-2026-11-29-06-30\.mp4/);
+  assert.deepEqual((await readdir(folder)).sort(),
+    ['.footage.mp4', '.timeline.json', '.video.json', 'example.com-2026-11-29-06-30-plan.json', 'example.com-2026-11-29-06-30.mp4']);
+  assert.equal(JSON.parse(await readFile(join(folder, '.video.json'), 'utf8')).captions, true);
+  const before = await readFile(video);
+  // A re-recording that fails leaves the video as it was, and keeps what it got through to look at.
+  await writeFile(plan, JSON.stringify({url: page, viewport: {width: 640, height: 360}, profileDir: '../.sessions/stand-in',
+    steps: [...steps, {action: 'click', target: {role: 'button', name: 'Missing'}, timeout: 500}]}));
+  const failed = rerecord(plan);
+  assert.equal(failed.status, 1, failed.stderr);
+  assert.match(failed.stderr, /Your video was not changed/);
+  assert.ok((await readFile(video)).equals(before));
+  assert.ok(existsSync(join(folder, '.last-attempt.mp4')));
+  // Naming the demo renames its video after the site and the name.
+  const named = spawnSync(process.execPath, [join(root, 'tools/recorder/record.mjs'), 'rename', plan, '529 Search!'], {cwd, encoding: 'utf8'});
+  assert.equal(named.status, 0, named.stderr);
+  assert.equal(JSON.parse(await readFile(plan, 'utf8')).title, '529 Search!');
+  assert.ok((await readFile(join(folder, 'example.com-529-search.mp4'))).equals(before));
+  assert.equal(existsSync(video), false);
   // Any other plan gets a demo folder of its own, even in a folder that happens to be called stand-in
   // (such as Stand-in's own repository, with its example).
   const example = join(dir, 'repo', 'stand-in', 'examples', 'tour.json');
@@ -2020,5 +2063,81 @@ test('replays go beside their plan in stand-in/, and sign-ins and plans from the
   const tour = spawnSync(process.execPath, [join(root, 'tools/recorder/record.mjs'), 'effects', example, '--headless', '--chrome', chrome],
     {cwd, encoding: 'utf8', timeout: 80000});
   assert.equal(tour.status, 0, tour.stderr);
-  assert.ok(existsSync(join(cwd, 'stand-in', 'tour', 'tour-effects.mp4')), tour.stderr);
+  assert.match(tour.stderr, /Your video is ready: .*stand-in\/tour\/tour\.mp4/);
+  assert.deepEqual(await readdir(join(cwd, 'stand-in', 'tour')), ['tour.mp4']);
+  const tourAgain = spawnSync(process.execPath, [join(root, 'tools/recorder/record.mjs'), 'effects', example, '--headless', '--chrome', chrome],
+    {cwd, encoding: 'utf8', timeout: 80000});
+  assert.match(tourAgain.stderr, /Your video is updated: .*stand-in\/tour\/tour\.mp4/);
+  assert.deepEqual(await readdir(join(cwd, 'stand-in', 'tour')), ['tour.mp4']);
+});
+
+test('while re-recording, Chrome ignores the person\'s mouse and keyboard, so only the demo is recorded', {timeout: 120000}, async () => {
+  // The page reports every mouse and keyboard event it gets.
+  let report = null;
+  const html = `<body style="margin:0"><button id=go style="position:absolute;left:20px;top:20px">Go</button>
+    <input id=box style="position:absolute;left:20px;top:80px"><button id=done style="position:absolute;left:20px;top:140px">Done</button>
+    <script>const log = [];
+    for (const t of ['mousemove', 'mousedown', 'click', 'keydown', 'wheel']) addEventListener(t, e => log.push([t, e.clientX ?? 0, e.clientY ?? 0, e.key ?? '', e.target.id]), true);
+    done.onclick = () => fetch('/report', {method: 'POST', body: JSON.stringify({log, value: box.value})});</script></body>`;
+  const server = createServer((req, res) => {
+    if (req.url === '/report') { let body = ''; req.on('data', d => body += d); req.on('end', () => { report = JSON.parse(body); res.end(); }); return; }
+    res.setHeader('Content-Type', 'text/html'); res.end(html);
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const cwd = join(dir, 'hands-off');
+  await mkdir(cwd, {recursive: true});
+  const plan = join(cwd, 'hands-off.json');
+  await writeFile(plan, JSON.stringify({url: `http://127.0.0.1:${server.address().port}/`, viewport: {width: 800, height: 500}, steps: [
+    {action: 'click', target: {css: '#go'}}, {action: 'type', target: {css: '#box'}, text: 'hey'},
+    {action: 'wait', ms: 1500}, {action: 'click', target: {css: '#done'}}, {action: 'wait', ms: 500}]}));
+  // The person: moving, clicking, scrolling and typing on the right of the window the whole time, where
+  // the demo's mouse never goes (it starts in the middle and works on the left).
+  const person = spawn('bash', ['-c', 'while true; do xdotool mousemove $((600 + RANDOM % 180)) $((150 + RANDOM % 350)); ' +
+    '[ $((RANDOM % 15)) = 0 ] && xdotool click 1 && xdotool type zz; [ $((RANDOM % 20)) = 0 ] && xdotool click 5; sleep 0.016; done'],
+    {env: {...process.env, DISPLAY: process.env.DISPLAY ?? ':99'}, stdio: 'ignore'});
+  try {
+    const chrome = await findChrome(process.env.CHROME_PATH);
+    // Not spawnSync: this test's web server has to keep answering.
+    const child = spawn(process.execPath, [join(root, 'tools/recorder/record.mjs'), 'effects', plan, '--chrome', chrome], {cwd});
+    let stderr = '';
+    child.stderr.on('data', d => { stderr += d; });
+    const code = await new Promise(resolve => child.on('close', resolve));
+    assert.equal(code, 0, stderr);
+    assert.match(stderr, /Chrome ignores your mouse and keyboard until it is done/);
+  } finally { person.kill(); server.close(); }
+  assert.ok(report, 'the page reported what it got');
+  // Only the automation's clicks (it clicks into the box before typing) and typing.
+  assert.equal(report.value, 'hey');
+  assert.deepEqual(report.log.filter(e => e[0] === 'click').map(e => e[4]), ['go', 'box', 'done']);
+  assert.deepEqual(report.log.filter(e => e[0] === 'keydown').map(e => e[3]), ['h', 'e', 'y']);
+  assert.deepEqual(report.log.filter(e => e[0] === 'wheel'), []);
+  // The person's mouse hardly ever gets through, and then only for a moment.
+  const theirs = report.log.filter(e => e[0] === 'mousemove' && e[1] > 520);
+  assert.ok(theirs.length <= 3, `${theirs.length} of the person's mouse moves got through`);
+});
+
+test('with --headless, the re-recording shows no window and Chrome introduces itself as Chrome', {timeout: 60000}, async () => {
+  let seen = null;
+  const server = createServer((req, res) => {
+    if (req.url === '/seen') { let body = ''; req.on('data', d => body += d); req.on('end', () => { seen = {header: req.headers['user-agent'], ...JSON.parse(body)}; res.end(); }); return; }
+    res.setHeader('Content-Type', 'text/html');
+    res.end(`<button id=go onclick="fetch('/seen', {method: 'POST', body: JSON.stringify({agent: navigator.userAgent, brands: navigator.userAgentData?.brands})})">Go</button>`);
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const cwd = join(dir, 'headless-agent');
+  await mkdir(cwd, {recursive: true});
+  await writeFile(join(cwd, 'agent.json'), JSON.stringify({url: `http://127.0.0.1:${server.address().port}/`,
+    steps: [{action: 'click', target: {css: '#go'}}, {action: 'wait', ms: 500}]}));
+  try {
+    const child = spawn(process.execPath, [join(root, 'tools/recorder/record.mjs'), 'effects', join(cwd, 'agent.json'), '--rehearse', '--headless',
+      '--chrome', await findChrome(process.env.CHROME_PATH)], {cwd});
+    let stderr = '';
+    child.stderr.on('data', d => { stderr += d; });
+    assert.equal(await new Promise(resolve => child.on('close', resolve)), 0, stderr);
+    // Nobody can touch a window that isn't there, so there's nothing to say about it.
+    assert.doesNotMatch(stderr, /ignores your mouse/);
+  } finally { server.close(); }
+  assert.doesNotMatch(seen.header, /Headless/);
+  assert.doesNotMatch(seen.agent, /Headless/);
+  assert.deepEqual(seen.brands.map(b => b.brand), ['Google Chrome', 'Chromium', 'Not_A Brand']);
 });

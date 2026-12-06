@@ -40,7 +40,7 @@
       ]
     },
     "viewsWelcome": [
-      {"view": "standIn.demos", "contents": "No demos yet. Here's how to make one:\n1. Click Record a website and type an address. Chrome opens.\n2. Press Shift twice to start, do your demo, then Shift twice again to stop.\n3. Your video opens here in VS Code, ready to watch.\n[Record a website](command:standIn.record)\nPrefer to describe it? Type /stand-in in Copilot Chat."}
+      {"view": "standIn.demos", "contents": "No demos yet. Here's how to make one:\n1. Click Record a website and type an address. Chrome opens.\n2. Press Shift twice to start, do your demo, then Shift twice again to stop.\n3. Your video opens in a separate tab in VS Code, ready to watch.\n[Record a website](command:standIn.record)\nPrefer to describe it? Type /stand-in in Copilot Chat."}
     ],
     "commands": [
       {"command": "standIn.record", "title": "Record Website", "category": "Stand-in", "icon": "$(device-camera-video)"},
@@ -53,6 +53,9 @@
       {"command": "standIn.openVideo", "title": "Play Video", "category": "Stand-in", "icon": "$(play)"},
       {"command": "standIn.openInPlayer", "title": "Open in Video Player", "category": "Stand-in", "icon": "$(link-external)"},
       {"command": "standIn.stop", "title": "Stop and Save", "category": "Stand-in", "icon": "$(debug-stop)"},
+      {"command": "standIn.showDetails", "title": "Show Details", "category": "Stand-in", "icon": "$(terminal)"},
+      {"command": "standIn.openPlan", "title": "Open Plan", "category": "Stand-in", "icon": "$(edit)"},
+      {"command": "standIn.rename", "title": "Rename Demo", "category": "Stand-in", "icon": "$(tag)"},
       {"command": "standIn.trash", "title": "Move to Trash", "category": "Stand-in", "icon": "$(trash)"}
     ],
     "keybindings": [
@@ -66,7 +69,10 @@
         {"command": "standIn.help", "when": "view == standIn.demos", "group": "navigation@4"}
       ],
       "view/item/context": [
-        {"command": "standIn.stop", "when": "view == standIn.demos && viewItem == running", "group": "inline"},
+        {"command": "standIn.showDetails", "when": "view == standIn.demos && viewItem == running", "group": "inline@1"},
+        {"command": "standIn.stop", "when": "view == standIn.demos && viewItem == running", "group": "inline@2"},
+        {"command": "standIn.stop", "when": "view == standIn.demos && viewItem == running", "group": "1_make@1"},
+        {"command": "standIn.showDetails", "when": "view == standIn.demos && viewItem == running", "group": "1_make@2"},
         {"command": "standIn.askCopilot", "when": "view == standIn.demos && viewItem =~ /^(demo (captionable|planned)|plan)/", "group": "inline@1"},
         {"command": "standIn.addCaptions", "when": "view == standIn.demos && viewItem =~ /captionable/", "group": "inline@2"},
         {"command": "standIn.reRecord", "when": "view == standIn.demos && viewItem =~ /^(demo (captionable|planned)|plan)/", "group": "inline@3"},
@@ -77,14 +83,18 @@
         {"command": "standIn.openVideo", "when": "view == standIn.demos && viewItem == video", "group": "2_open@1"},
         {"command": "standIn.openInPlayer", "when": "view == standIn.demos && viewItem == video", "group": "2_open@2"},
         {"command": "standIn.showInFolder", "when": "view == standIn.demos && viewItem =~ /^(demo|video|plan)/", "group": "2_open@3"},
-        {"command": "standIn.trash", "when": "view == standIn.demos && viewItem =~ /^(demo|video)/", "group": "9_trash@1"}
+        {"command": "standIn.rename", "when": "view == standIn.demos && viewItem =~ /^demo planned/", "group": "3_name@1"},
+        {"command": "standIn.trash", "when": "view == standIn.demos && viewItem =~ /^demo/", "group": "9_trash@1"}
       ],
       "commandPalette": [
         {"command": "standIn.askCopilot", "when": "false"},
         {"command": "standIn.openVideo", "when": "false"},
         {"command": "standIn.openInPlayer", "when": "false"},
         {"command": "standIn.stop", "when": "false"},
+        {"command": "standIn.showDetails", "when": "false"},
+        {"command": "standIn.openPlan", "when": "false"},
         {"command": "standIn.refresh", "when": "false"},
+        {"command": "standIn.rename", "when": "false"},
         {"command": "standIn.trash", "when": "false"}
       ]
     },

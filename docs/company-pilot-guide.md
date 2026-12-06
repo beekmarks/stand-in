@@ -7,7 +7,7 @@ video.
 ## What you'll get
 
 - **A finished video**, a standard MP4 that plays in QuickTime, Windows, PowerPoint, Teams and Slack.
-  It's named after the site and the time, such as `wikipedia.org-2026-11-22-14-05-original.mp4`, and
+  It's named after the site and the time, such as `wikipedia.org-2026-11-22-14-05.mp4`, and
   VS Code offers to open it.
 - **No dead air.** Long pauses where nothing on screen changes are shortened to at most 3 seconds, so
   you can stop and think while recording.
@@ -15,7 +15,8 @@ video.
   get everything up to that moment.
 - **Captions and effects afterwards, without a retake.** Stand-in also saves a list of the clicks and
   typing in your demo, called its plan, next to the video. Ask Copilot to add captions, and Stand-in
-  puts them in your video. See [Add captions and effects](#optional-add-captions-and-effects).
+  puts them in your video. Each demo has one video, updated whenever you change it. See
+  [Add captions and effects](#optional-add-captions-and-effects).
 
 ## Set up once
 
@@ -41,16 +42,15 @@ Node.js built into VS Code. If your company manages software installations, ask 
    to watch.
 
 Shift on its own doesn't type anything, so it won't get in the way of your demo. If pressing Shift
-twice does nothing, click in the Stand-in terminal in VS Code and press **Enter** instead:
-once to start, once to stop. (To see the terminal, choose **View > Terminal**.)
+twice does nothing, click the terminal button on the Stand-in sidebar's status line (**Show
+Details**), click in the terminal that opens, and press **Enter** instead: once to start, once to stop.
 
 Stand-in doesn't ask where to save. Everything goes in a **stand-in** folder, in the folder open in
 VS Code or, if none is, in **Movies** (**Videos** on Windows). Each demo has a folder of its own there,
-named after the site and the time, holding the original video, its plan (`…-plan.json`) and any
-videos with captions or effects. **Show in Folder** in the "Your video is ready" message takes you
-there, and the Stand-in icon in the bar on the left of VS Code lists all your demos. To delete a
-video or a whole demo, right-click it there and choose **Move to Trash**; you can put it back from the
-Trash.
+named after the site and the time, holding its video and its plan (`…-plan.json`). **Show in Folder**
+in the "Your video is ready" message takes you there, and the Stand-in icon in the bar on the left of
+VS Code lists all your demos. Right-click a demo there to **Rename Demo** (its video is named after
+it too) or **Move to Trash**; you can put it back from the Trash.
 
 ## What to expect
 
@@ -58,7 +58,7 @@ Trash.
   in that tab instead, so they're in the video. The address bar, browser dialogs and sound aren't
   recorded, and neither are pop-up windows such as a sign-in window.
 - The video is ready a few seconds after you stop, roughly a quarter of the recording's length. The
-  terminal shows how long it is and how much the pauses were shortened.
+  Stand-in sidebar shows its progress, then the video opens in VS Code with its length beside it.
 - If something goes wrong, Stand-in says what happened and what to do in one sentence. When the fix is
   installing or updating Chrome, the message has a button for it.
 
@@ -66,7 +66,8 @@ Trash.
 
 - The video shows everything that was visible in the tab. Stand-in doesn't hide account details or
   other sensitive information, so watch it first and use video editing software to remove anything
-  that shouldn't be shared.
+  that shouldn't be shared: iMovie (Mac) or Clipchamp (Windows) to cut out a part, DaVinci Resolve
+  (free) to blur part of the screen.
 - The plan can contain website addresses and text you typed (password fields are
   left out).
 - The hidden **stand-in/.sessions** folder holds your sign-in cookies. Keep it private.
@@ -74,12 +75,13 @@ Trash.
 
 ## Optional: add captions and effects
 
-Your first video is never changed; each of these makes a new one.
+Each of these updates your demo's video, once the new version is ready; there are no copies to keep
+track of. Your recording is kept behind the scenes, so captions can be changed or taken off later.
 
 **Add captions.** Click the Stand-in icon in the bar on the left of VS Code, then the Copilot button
 beside your demo. Copilot Chat opens with a request already started: finish it, such as *"add a caption
-before each step"*, and send it. Copilot writes the captions and makes the video, which ends in
-`-captions.mp4`. It doesn't visit the site again, so it always works.
+before each step"*, and send it. Copilot writes the captions and updates the video. It doesn't visit
+the site again, so it always works.
 
 Prefer to do it yourself? Choose **Open Plan** in the "Your video is ready" message, add a step such as
 `{"action": "caption", "text": "Search for a fund"}` before the step it describes, save, and choose
@@ -87,13 +89,14 @@ Prefer to do it yourself? Choose **Open Plan** in the "Your video is ready" mess
 
 **Re-record with effects.** For highlights, a bigger cursor, a slower pace, or after the website
 changes, ask Copilot the same way (*"highlight the Search button and slow it down"*), or edit the plan
-and choose **Re-record with Effects**. Chrome opens and does your demo again; the new video ends in
-`-effects.mp4`. It can make real changes on signed-in sites. A plan you recorded runs without asking,
-even after you edit it. If the plan came from someone else, the terminal asks once: type **y** and
+and choose **Re-record with Effects**. Chrome opens and does your demo again (it ignores your mouse and
+keyboard meanwhile, so only the demo is recorded), and the video is updated with the new recording and
+its captions. It can make real changes on signed-in sites. A plan you recorded runs without asking,
+even after you edit it. If the plan came from someone else, a terminal opens and asks once: type **y** and
 press Enter only if you approve its actions.
 
-If a step can't be done because the site changed, Stand-in stops, says which step and why, and keeps
-the video up to that point.
+If a step can't be done because the site changed, Stand-in stops, says which step and why, and leaves
+your video as it was.
 
 ## Optional: ask an assistant
 

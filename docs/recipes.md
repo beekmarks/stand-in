@@ -37,8 +37,8 @@ by the website.
 
 Click inside the recorded website tab, then press **Shift** twice, quickly: two taps within about half
 a second, with nothing else in between. While recording, the tab's title starts with a red dot and a
-timer (● 0:42); the terminal also says **Recording this tab**. Press Shift twice again and wait for
-**Your video is ready**. (The original shortcut, **Control+Shift+9**, also still works.)
+timer (● 0:42), and the Stand-in sidebar says **Recording 0:42**. Press Shift twice again and wait for
+the video to open in VS Code.
 
 Stand-in keeps the demo in the tab it opened: links that would open a new tab open there instead. If a
 site opens a pop-up window (a sign-in window, say), finish there and click back in the original tab;
@@ -48,50 +48,67 @@ If an embedded part of the page doesn't respond, click the main page and try aga
 A link to another app (an email address, a phone number or a text message) makes Chrome ask whether to
 open that app; until you answer, the page can't hear Shift. Answer the prompt, then try again.
 
-If it still does nothing, use the terminal instead: click in the Stand-in terminal in VS Code
-and press **Enter** to start (Chrome comes to the front), then click back in the terminal and press
-**Enter** again to stop and save.
+If it still does nothing, use the terminal instead: click the terminal button on the Stand-in
+sidebar's status line (**Show Details**), click in the terminal, and press **Enter** to start (Chrome
+comes to the front), then click back in the terminal and press **Enter** again to stop and save.
 
 ## I can't find my video or plan
 
-Choose **Show in Folder** in the "Your video is ready" message. Or open **View > Terminal** in VS Code and
-look for the paths after **Plan** and **Your video is ready**. The Stand-in sidebar (its icon is in the
-bar on the left of VS Code) lists every demo, newest first.
+The Stand-in sidebar (its icon is in the bar on the left of VS Code) lists every demo, newest first;
+right-click one and choose **Show in Folder**. The "Your video is ready" message has **Show in Folder**
+too, and gives the full path.
 They're in the **stand-in** folder, in the workspace folder or the folder you chose (or **Movies**
 when no folder was open), in a folder for the demo named after the site and when you recorded it.
-Demos recorded before the **stand-in** folder existed are in **recordings** and **demos**. If the terminal reports an error, don't assume both files were saved: a video may have been
+If the terminal reports an error, don't assume both files were saved: a video may have been
 saved even if the plan could not be saved.
 
 If the tab or Chrome was closed, or you pressed Ctrl+C, before stopping, the video up to that moment is
 still saved and the terminal says so. Only a recording stopped within its first few seconds can be too
 short to save.
 
-## How do I delete a video or a demo?
+## How do I delete a demo?
 
-In the Stand-in sidebar, right-click the video, or the demo to delete it with all its videos and its
-plan, and choose **Move to Trash**. To delete several, select them and press **Cmd+Backspace**
-(**Delete** on Windows and Linux). Stand-in asks first, and you can put them back from the Trash. You
-can also delete the files and folders in `stand-in/` yourself. Deleting a demo's original video means
-captions can no longer be added to it; re-recording with effects still works.
+In the Stand-in sidebar, right-click the demo and choose **Move to Trash**; its video and plan go with
+it. To delete several, select them and press **Cmd+Backspace** (**Delete** on Windows and Linux).
+Stand-in asks first, and you can put them back from the Trash. You can also delete demo folders in
+`stand-in/` yourself.
+
+## Where are the other versions of my video?
+
+There aren't any: each demo has one video, and Add Captions and Re-record with Effects update it.
+To go back to how it was, change the plan back and choose the same button again.
+
+## How do I combine two demos into one video?
+
+Stand-in doesn't join videos. Often one take is simplest: pauses are shortened automatically, and you
+can type another address in the same tab while recording. To join videos you already have, use any
+video editor. On a Mac, open the first in QuickTime Player, choose **Edit > Add Clip to End**, pick the
+second, and save. Stand-in's videos are standard MP4s, so they join without converting.
+
+## How do I give a demo a name?
+
+Right-click it in the Stand-in sidebar and choose **Rename Demo**. The sidebar shows the name, with
+the site and time beside it, and the video is renamed to match, such as `fidelity.com-529-search.mp4`.
+Ask Copilot to rename it, or run `stand-in rename <plan> "<name>"`.
 
 ## My video is shorter than my recording
 
 That's on purpose: pauses where nothing on screen changed are shortened to at most 3 seconds, and the
-time before your first action and after your last is trimmed. The terminal shows the before and after
+time before your first action and after your last is trimmed. The terminal (**Show Details**) shows the before and after
 length. Anything that moves is kept, so to hold a moment longer, keep the pointer moving, or raise the
 `ms` of the plan's `wait` step there and choose **Add Captions**. Re-recordings keep their timing
 exactly.
 
-## Add Captions says there is no original video
+## Add Captions says there is no recording to add captions to
 
-Add Captions needs the video the plan came from and the demo's `-timeline.json` file, both in the demo's
-folder. Plans written by hand, recorded by an earlier version of Stand-in, or whose video was moved or
-renamed, can't have captions added; re-record them with effects instead (captions are included). If you move a demo, move its whole folder and keep the
-file names as they are.
+Add Captions works from the recording Stand-in keeps, hidden, in the demo's folder (`.footage.mp4`
+and `.timeline.json`). Plans written by hand, rather than recorded, can't have
+captions added; re-record them with effects instead (captions are included). If you move a demo, move
+its whole folder, hidden files included, and keep the file names as they are.
 
 ## The video won't play
 
-Stand-in saves standard H.264 MP4 videos, which play almost everywhere. If the terminal said it **kept
+Stand-in saves standard H.264 MP4 videos, which play almost everywhere. If the terminal (**Show Details**) said it **kept
 the original AV1 video**, it couldn't convert this one (for example, a Chrome without an H.264 encoder).
 AV1 plays in Chrome, Edge, Firefox, VLC and Macs with Apple silicon M3 or newer, but not in QuickTime on
 Intel Macs or some editors. Drag the file into a Chrome window to watch it, or convert it with a tool such
@@ -110,16 +127,17 @@ Re-recording runs the plan's actions on the website again; it is not a video pla
 change real data, because it uses your saved browser session. A plan you recorded is re-recorded
 without asking,
 even after you edit it. When Stand-in didn't record it here (a plan from someone else, or one moved to
-another folder), the terminal asks once: review the JSON plan, then type **y** and press Enter only if
+another folder), a terminal opens and asks once: review the JSON plan, then type **y** and press Enter only if
 you approve.
 
 If a page, selector, or signed-in session has changed, re-recording may fail. The terminal says which step
-failed and why, and saves the video up to that point with `-incomplete` in its name. Sign in during a new
+failed and why, and your video is left as it was (what the re-recording got through is kept as
+`.last-attempt.mp4` in the demo's folder, if you want to see it). Sign in during a new
 recording if the session expired, or edit that step in the plan: change its `target`, give it a longer
 `timeout`, or add `"optional": true` so it's skipped when it is missing. Copilot can make these fixes
 for you: tell it which step failed. To check the steps quickly without making a video, run
 `stand-in effects <plan> --rehearse` from the command line. Some preparation done before the original
-recording may also need to be repeated. Your original MP4 is never modified.
+recording may also need to be repeated. Your video is only updated once a re-recording has worked.
 
 If the step clicks a link in a menu that opens when you point at a nav item, Stand-in opens the menu itself.
 If it can't find the nav item, add a step just before it that points at the item, for example
@@ -130,7 +148,8 @@ If it can't find the nav item, add a step just before it that points at the item
 The site probably changed between visits, or noticed that a program is controlling the browser:
 
 - **It showed a security check** ("Just a moment…", "Verify you are human", a slider or "Press & Hold").
-  Look at the end of the `-incomplete` video. A re-recording can't pass these checks, and Stand-in
+  Look at the end of `.last-attempt.mp4` in the demo's folder (it's hidden; in Finder press
+  Cmd+Shift+. to see it). A re-recording can't pass these checks, and Stand-in
   doesn't try. Wait a while and try again, or record again by hand. Add Captions still works on what
   you recorded.
 - **It looked different the second time.** Re-recording reuses your browser session, so the site sees a
@@ -146,5 +165,7 @@ quickly whether the site works with Stand-in at all.
 ## I recorded sensitive information
 
 Stand-in has no automatic redaction. Review the entire MP4 and use video editing software to remove
-anything you don't want to share. Review the JSON plan too, and keep the **stand-in/.sessions** folder private:
+anything you don't want to share: iMovie (Mac) or Clipchamp (Windows) to cut out a part, or DaVinci
+Resolve (free, Mac and Windows) to blur part of the screen. To make a large video smaller for email or
+chat, use HandBrake (free). Review the JSON plan too, and keep the **stand-in/.sessions** folder private:
 it can contain sign-in cookies. These files are not automatically excluded from every repository.

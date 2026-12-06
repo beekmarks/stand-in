@@ -5,31 +5,34 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const {createSidebar, readDemos, videoKind, videoLength, when} = require('../sidebar.cjs');
+const {createSidebar, describeWork, readDemos, statusFile, videoLength, when} = require('../sidebar.cjs');
 const {createCommands} = require('../extension.cjs');
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'stand-in-sidebar-'));
 const touch = (...parts) => { const file = path.join(...parts); fs.mkdirSync(path.dirname(file), {recursive: true}); fs.writeFileSync(file, '{}'); return file; };
 
-// Two demos and some things that aren't demos.
+// Three demos and some things that aren't demos.
 const home = path.join(root, 'work', 'stand-in');
 const older = 'wikipedia.org-2026-11-22-14-05', newer = 'fidelity.com-2026-11-29-09-41';
-touch(home, older, `${older}-recording.mp4`); // named as before
+// Only re-recorded, never recorded here: no recording to add captions to.
+touch(home, older, `${older}.mp4`);
 touch(home, older, `${older}-plan.json`);
-touch(home, newer, `${newer}-original.mp4`);
+touch(home, newer, `${newer}.mp4`);
 touch(home, newer, `${newer}-plan.json`);
 fs.writeFileSync(path.join(home, newer, `${newer}-plan.json`), JSON.stringify({url: 'https://www.fidelity.com/', pace: 'relaxed', steps: [{action: 'caption', text: 'Hi'}]}));
-touch(home, newer, `${newer}-timeline.json`);
-touch(home, newer, `${newer}-effects-incomplete.mp4`);
-touch(home, newer, `${newer}-captions-2.mp4`);
-touch(home, newer, `${newer}-captions.mp4`);
+touch(home, newer, '.footage.mp4');
+touch(home, newer, '.timeline.json');
 touch(home, newer, 'notes.txt');
+// A demo with a name.
+const named = 'fidelity.com-2026-11-30-08-00';
+touch(home, named, `${named}-plan.json`);
+fs.writeFileSync(path.join(home, named, `${named}-plan.json`), JSON.stringify({title: '529 search', url: 'https://www.fidelity.com/', steps: []}));
+touch(home, named, 'fidelity.com-529-search.mp4');
+touch(home, named, '.footage.mp4');
+touch(home, named, '.timeline.json');
+fs.writeFileSync(path.join(home, named, '.video.json'), JSON.stringify({file: 'fidelity.com-529-search.mp4', captions: true}));
 touch(home, '.sessions', 'stand-in', 'Default', 'Cookies');
 fs.mkdirSync(path.join(home, 'empty folder'), {recursive: true});
-// "With captions 2" was made last.
-const at = s => new Date(Date.UTC(2026, 10, 29, 15, 0, s));
-for (const [file, s] of [['original', 0], ['effects-incomplete', 10], ['captions', 20], ['captions-2', 30]])
-  fs.utimesSync(path.join(home, newer, `${newer}-${file}.mp4`), at(s), at(s));
 const text = i => i.name ?? i.label;
 
 const vscode = {
@@ -47,85 +50,104 @@ test('the sidebar says when a demo was made, in words', () => {
   assert.equal(when(new Date(2026, 10, 30, 14, 5), now), 'yesterday 14:05');
   assert.equal(when(new Date(2026, 10, 22, 14, 5), now), 'Nov 22 14:05');
   assert.equal(when(new Date(2025, 10, 22, 14, 5), now), 'Nov 22, 2025 14:05');
-  assert.deepEqual(videoKind('x', 'x-effects-2-incomplete.mp4'), {label: 'With effects 2', order: 2002.5, incomplete: true});
-  // Names from before are still recognised.
-  assert.equal(videoKind('x', 'x-polished.mp4').label, 'With captions');
-  assert.equal(videoKind('x', 'x-recording.mp4').label, 'Original video');
-  assert.equal(videoKind('x', 'x-something.mp4'), null);
 });
 
-test('the sidebar lists each demo with its videos, in order, and its plan', () => {
+test('the sidebar lists each demo with its one video and its plan', () => {
   const demos = readDemos(home, new Date(2026, 11, 1));
-  assert.deepEqual(demos.map(d => d.name).sort(), [newer, older].sort());
+  assert.deepEqual(demos.map(d => d.name).sort(), [newer, named, older].sort());
   const demo = demos.find(d => d.name === newer);
   assert.equal(demo.site, 'fidelity.com');
   assert.equal(demo.when, 'Nov 29 9:41');
   assert.equal(demo.captionable, true);
-  assert.deepEqual(demo.videos.map(v => v.label), ['Original video', 'With captions', 'With captions 2', 'With effects']);
-  assert.equal(demo.videos.at(-1).incomplete, true);
+  assert.equal(demo.video.file, path.join(home, newer, `${newer}.mp4`));
+  assert.equal(demos.find(d => d.name === older).video.file, path.join(home, older, `${older}.mp4`));
   assert.equal(demos.find(d => d.name === older).captionable, false);
+  // The video Stand-in last made, named after the demo.
+  const one = demos.find(d => d.name === named);
+  assert.deepEqual([one.title, one.video.file, one.video.captions, one.captionable],
+    ['529 search', path.join(home, named, 'fidelity.com-529-search.mp4'), true, true]);
   assert.deepEqual(readDemos(path.join(root, 'nowhere')), []);
 });
 
-test('the sidebar starts with Record, then the demos newest first; a demo has its videos and plan', () => {
+test('the sidebar starts with Record, then the demos newest first; a demo has its video and plan', () => {
   const sidebar = createSidebar(vscode, {homes: () => [home, path.join(root, 'work', 'stand-in'), path.join(root, 'missing', 'stand-in')]});
   const top = sidebar.provider.getChildren();
-  assert.deepEqual(top.map(i => i.label), ['Record a website…', 'fidelity.com', 'wikipedia.org']);
+  // A named demo shows its name, then its site and when.
+  assert.deepEqual(top.map(i => [i.label, i.description]), [['Record a website…', undefined], ['529 search', 'fidelity.com · Nov 30 8:00'],
+    ['fidelity.com', 'Nov 29 9:41'], ['wikipedia.org', 'Nov 22 14:05']]);
   assert.equal(top[0].command.command, 'standIn.record');
-  assert.equal(top[1].contextValue, 'demo captionable');
-  assert.equal(top[2].contextValue, 'demo planned');
+  assert.equal(top[1].contextValue, 'demo planned captionable');
+  assert.equal(top[3].contextValue, 'demo planned');
   assert.equal(top[1].collapsibleState, vscode.TreeItemCollapsibleState.Expanded);
   assert.equal(top[2].collapsibleState, vscode.TreeItemCollapsibleState.Collapsed);
   const inside = sidebar.provider.getChildren(top[1]);
-  assert.deepEqual(inside.map(i => [text(i), i.description]),
-    [['Original video', ''], ['With captions', ''], ['With captions 2', 'newest'], ['With effects', 'stopped early'], ['Plan', 'edit it, or ask Copilot']]);
-  // The newest stands out: bold (highlighted) label, and an icon in the highlight color.
-  const newest = inside[2];
-  assert.deepEqual(newest.label, {label: 'With captions 2', highlights: [[0, 15]]});
-  assert.deepEqual([newest.iconPath.id, newest.iconPath.color.id], ['play-circle', 'list.highlightForeground']);
-  assert.equal(inside[1].label, 'With captions');
-  assert.equal(inside[1].iconPath.color, undefined);
-  // A demo with one video has nothing to tell apart.
-  const single = sidebar.provider.getChildren(top[2]);
-  assert.equal(single[0].label, 'Original video');
-  assert.equal(single[0].description, '');
+  assert.deepEqual(inside.map(i => [text(i), i.description]), [['Video', 'with captions'], ['Plan', 'edit it, or ask Copilot']]);
+  assert.equal(inside[0].iconPath.id, 'play-circle');
   assert.equal(inside[0].command.command, 'standIn.openVideo');
-  assert.equal(inside.at(-1).command.command, 'vscode.open');
+  assert.equal(inside[0].path, path.join(home, named, 'fidelity.com-529-search.mp4'));
+  assert.equal(inside.at(-1).command.command, 'standIn.openPlan');
   assert.equal(inside.at(-1).contextValue, 'plan captionable');
+  assert.deepEqual(sidebar.provider.getChildren(top[2]).map(text), ['Video', 'Plan']);
   sidebar.dispose();
 });
 
-test('while Stand-in runs, the sidebar shows what it is doing, with a timer and Stop', () => {
-  const sidebar = createSidebar(vscode, {homes: () => []});
-  const execution = {task: {definition: {type: 'stand-in'}, name: 'Record website'}, terminate() { this.stopped = true; }};
+test('while Stand-in works, the sidebar says exactly what is happening, from what the recorder reports', () => {
+  const sidebar = createSidebar(vscode, {homes: () => [], pollMs: 0});
+  const id = `test-${process.pid}-${Date.now()}`;
+  const execution = {task: {definition: {type: 'stand-in', run: id}, name: 'Record website'}, terminate() { this.stopped = true; }};
+  const report = data => fs.writeFileSync(statusFile(id), JSON.stringify(data));
+  const top = () => sidebar.provider.getChildren()[0];
   sidebar.started({task: {definition: {type: 'npm'}, name: 'build'}});
   sidebar.started(execution);
-  const [running, record] = sidebar.provider.getChildren();
-  assert.match(running.label, /^Recording 0:0\d$/);
-  assert.equal(running.description, 'press Shift twice in Chrome to stop');
-  assert.equal(running.contextValue, 'running');
-  assert.equal(record.label, 'Record a website…');
+  // Before the recorder says anything: no "Recording" yet, because nothing is being recorded.
+  assert.equal(top().label, 'Opening Chrome…');
+  assert.equal(top().contextValue, 'running');
+  assert.equal(sidebar.provider.getChildren()[1].label, 'Record a website…');
+  report({state: 'loading', site: 'fidelity.com'});
+  assert.equal(top().label, 'Opening fidelity.com…');
+  report({state: 'ready'});
+  assert.deepEqual([top().label, top().description], ['Ready to record', 'press Shift twice in the page to start']);
+  // Only once Shift has been pressed twice: Recording, with a timer from that moment.
+  report({state: 'recording', since: Date.now() - 12200});
+  assert.deepEqual([top().label, top().description], ['Recording 0:12', 'press Shift twice to stop']);
+  assert.equal(top().iconPath.color.id, 'charts.red');
+  report({state: 'saving'});
+  assert.equal(top().label, 'Saving the recording…');
+  report({state: 'finishing', percent: 45});
+  assert.deepEqual([top().label, top().description], ['Making your video… 45%', 'it opens in a separate tab when ready']);
   sidebar.ended(execution);
-  // No demos and nothing running: empty, so VS Code shows the welcome message with its Record button.
   assert.deepEqual(sidebar.provider.getChildren(), []);
+  assert.equal(fs.existsSync(statusFile(id)), false);
   sidebar.dispose();
+});
+
+test('the sidebar describes adding captions and re-recording step by step', () => {
+  assert.deepEqual(describeWork('Add captions', null).label, 'Adding captions…');
+  assert.deepEqual(describeWork('Add captions', {state: 'captions', percent: 30}).label, 'Adding captions… 30%');
+  assert.deepEqual(describeWork('Re-record with effects', null).label, 'Opening Chrome…');
+  assert.match(describeWork('Re-record with effects', {state: 're-recording', step: 1, steps: 3}).note, /ignores your mouse and keyboard/);
+  const step = describeWork('Re-record with effects', {state: 're-recording', step: 3, steps: 9, what: 'click the link “Pricing”'});
+  assert.deepEqual([step.label, step.hint], ['Re-recording: step 3 of 9', 'click the link “Pricing”']);
+  assert.equal(describeWork('Re-record with effects', {state: 'rehearsing', step: 1, steps: 2}).label, 'Rehearsing: step 1 of 2');
 });
 
 test('sidebar buttons run the commands on the demo they belong to', async () => {
-  const tasks = [], opened = [], revealed = [];
+  const tasks = [], opened = [], revealed = [], shown = [];
   const commands = createCommands({
     workspace: {workspaceFolders: [{uri: {scheme: 'file', fsPath: '/elsewhere'}}], textDocuments: []},
-    window: {showOpenDialog: async () => assert.fail('no file dialog'), showInformationMessage: async () => {}},
+    window: {showOpenDialog: async () => assert.fail('no file dialog'), showInformationMessage: async () => {},
+      showTextDocument: async (...args) => shown.push(args)},
+    ViewColumn: {One: 1, Two: 2},
     commands: {executeCommand: async (...args) => revealed.push(args)},
     env: {openExternal: async uri => opened.push(uri)},
     Uri: {file: value => ({file: value})},
-    TaskScope: {Global: 1}, TaskRevealKind: {Always: 1}, TaskPanelKind: {Dedicated: 2},
+    TaskScope: {Global: 1}, TaskRevealKind: {Always: 'always', Never: 'never'}, TaskPanelKind: {Dedicated: 2},
     ProcessExecution: class { constructor(command, args, options) { Object.assign(this, {command, args, options}); } },
     Task: class { constructor(definition, scope, name, source, execution) { Object.assign(this, {definition, name, execution}); } },
     tasks: {executeTask: async task => tasks.push(task), onDidEndTaskProcess: () => ({dispose() {}})},
   }, '/ext', {runtime: () => ({command: 'node', env: {}}), videosFolder: () => path.join(root, 'Movies')});
   const sidebar = createSidebar(vscode, {homes: () => [home]});
-  const demo = sidebar.provider.getChildren()[1];
+  const demo = sidebar.provider.getChildren()[2];
   await commands.addCaptions(demo);
   assert.deepEqual(tasks[0].execution.args.slice(1), ['captions', path.join(home, newer, `${newer}-plan.json`)]);
   assert.equal(tasks[0].execution.options.cwd, path.join(root, 'work'));
@@ -133,12 +155,18 @@ test('sidebar buttons run the commands on the demo they belong to', async () => 
   await commands.reRecord(plan);
   assert.deepEqual(tasks[1].execution.args.slice(1), ['effects', plan.path]);
   const video = sidebar.provider.getChildren(demo)[0];
+  revealed.length = 0;
   await commands.openVideo(video);
   assert.deepEqual(revealed[0], ['vscode.openWith', {file: video.path}, 'vscode.videoPreview', {preview: false, preserveFocus: true}]);
   await commands.openInPlayer(video);
   assert.deepEqual(opened, [{file: video.path}]);
   await commands.showInFolder(demo);
   assert.deepEqual(revealed[1], ['revealFileInOS', {file: demo.path}]);
+  // The plan opens beside the demo's video.
+  revealed.length = 0;
+  await commands.openPlan(plan);
+  assert.deepEqual(revealed[0], ['vscode.openWith', {file: video.path}, 'vscode.videoPreview', {viewColumn: 1, preview: false, preserveFocus: true}]);
+  assert.deepEqual(shown, [[{file: plan.path}, {preview: false, viewColumn: 2}]]);
   // The folder open in VS Code, then Movies.
   assert.deepEqual(commands.homes(), [path.join('/elsewhere', 'stand-in'), path.join(root, 'Movies', 'stand-in')]);
   const stopped = {terminate() { this.done = true; }};
@@ -147,12 +175,12 @@ test('sidebar buttons run the commands on the demo they belong to', async () => 
   sidebar.dispose();
 });
 
-test('videos and demos go to the Trash after one clear question, never while Stand-in is working on them', async () => {
+test('demos go to the Trash after one clear question, never while Stand-in is working on them', async () => {
   const trashRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'stand-in-trash-'));
   const trashHome = path.join(trashRoot, 'stand-in');
   const a = 'example.com-2026-12-01-10-00', b = 'example.org-2026-12-02-08-15';
-  touch(trashHome, a, `${a}-original.mp4`); touch(trashHome, a, `${a}-captions.mp4`); touch(trashHome, a, `${a}-plan.json`);
-  touch(trashHome, b, `${b}-original.mp4`); touch(trashHome, b, `${b}-plan.json`);
+  touch(trashHome, a, `${a}.mp4`); touch(trashHome, a, `${a}-plan.json`);
+  touch(trashHome, b, `${b}.mp4`); touch(trashHome, b, `${b}-plan.json`);
   const asked = [], deleted = [], errors = [];
   let answer = process.platform === 'win32' ? 'Move to Recycle Bin' : 'Move to Trash', busyFolder = null;
   const commands = createCommands({
@@ -165,30 +193,25 @@ test('videos and demos go to the Trash after one clear question, never while Sta
   }, '/ext', {videosFolder: () => trashRoot, busy: folder => folder === busyFolder});
   const sidebar = createSidebar(vscode, {homes: () => [trashHome]});
   const [, newest, older] = sidebar.provider.getChildren();
-  const [original, captions] = sidebar.provider.getChildren(older);
+  const [video] = sidebar.provider.getChildren(older);
   const bin = process.platform === 'win32' ? 'Recycle Bin' : 'Trash';
 
-  // One video, from its menu.
-  await commands.trash(captions);
-  assert.equal(asked[0].message, `Move "With captions" to the ${bin}?`);
-  assert.equal(asked[0].options.modal, true);
-  assert.match(asked[0].options.detail, new RegExp(`You can put it back from the ${bin}\\.`));
-  assert.deepEqual(deleted, [[captions.path, {recursive: true, useTrash: true}]]);
+  // A video on its own isn't moved: the demo is its video.
+  await commands.trash(video);
+  assert.deepEqual([asked, deleted], [[], []]);
 
-  // The original video warns that captions can't be added without it.
-  await commands.trash(original);
-  assert.match(asked[1].options.detail, /Without the original video, you won't be able to add captions to this demo\. Re-recording with effects still works\./);
-
-  // A whole demo says what's in it.
+  // A demo says what's in it.
   await commands.trash(older);
-  assert.equal(asked[2].message, `Move the example.com demo from ${older.description} to the ${bin}?`);
-  assert.match(asked[2].options.detail, /This includes its 2 videos and its plan\./);
+  assert.equal(asked[0].message, `Move the example.com demo from ${older.description} to the ${bin}?`);
+  assert.equal(asked[0].options.modal, true);
+  assert.match(asked[0].options.detail, /This includes its video and its plan\./);
+  assert.match(asked[0].options.detail, new RegExp(`You can put it back from the ${bin}\\.`));
   assert.deepEqual(deleted.at(-1), [path.join(trashHome, a), {recursive: true, useTrash: true}]);
 
-  // Several selected, with the Delete key: a video goes with its selected demo.
+  // Several selected, with the Delete key.
   deleted.length = 0;
-  await commands.trash(undefined, [older, captions, newest]);
-  assert.equal(asked[3].message, `Move these 2 items to the ${bin}?`);
+  await commands.trash(undefined, [older, video, newest]);
+  assert.equal(asked[1].message, `Move these 2 items to the ${bin}?`);
   assert.deepEqual(deleted.map(d => d[0]), [path.join(trashHome, a), path.join(trashHome, b)]);
 
   // Cancelled: nothing happens.
@@ -218,38 +241,44 @@ test('the sidebar knows which demo Stand-in is working on', () => {
   sidebar.dispose();
 });
 
-test('a video made outside Stand-in (by Copilot, say) is found and announced once, when it has stopped growing', async () => {
+test('a video made or updated outside Stand-in (by Copilot, say) is found and announced once, when it has stopped growing', async () => {
   const newRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'stand-in-new-'));
-  const newHome = path.join(newRoot, 'stand-in'), name = 'example.com-2026-12-04-04-30';
-  touch(newHome, name, `${name}-original.mp4`); touch(newHome, name, `${name}-plan.json`);
+  const newHome = path.join(newRoot, 'stand-in'), name = 'example.com-2026-12-04-04-30', other = 'example.org-2026-12-04-05-00';
+  touch(newHome, name, `${name}.mp4`); touch(newHome, name, `${name}-plan.json`);
+  const file = path.join(newHome, name, `${name}.mp4`);
+  fs.utimesSync(file, new Date(2020, 0, 1), new Date(2020, 0, 1));
   const announced = [];
   let fired = 0;
-  const sidebar = createSidebar(vscode, {homes: () => [newHome], pollMs: 0, settleMs: 1000, onNewVideo: v => announced.push(v)});
+  const sidebar = createSidebar(vscode, {homes: () => [newHome], pollMs: 0, settleMs: 1000, onNewVideo: (v, how) => announced.push([v, how])});
   sidebar.provider.onDidChangeTreeData(() => fired++);
   const t0 = Date.now() + 60000;
   sidebar.poll(t0);                            // what's there already isn't new
-  const file = path.join(newHome, name, `${name}-effects.mp4`);
+  // Copilot updates the video (adds captions, say).
   fs.writeFileSync(file, 'part');
-  sidebar.poll(t0);                            // appears, so the list is redrawn...
+  sidebar.poll(t0);                            // changed, so the list is redrawn...
   assert.ok(fired >= 1);
   fs.appendFileSync(file, ' more');
   sidebar.poll(t0);                            // ...but it's still growing
   assert.deepEqual(announced, []);
   sidebar.poll(t0);                            // same size as last time: done
-  assert.deepEqual(announced.map(v => [v.name, v.path, v.demo.site]), [['With effects', file, 'example.com']]);
+  assert.deepEqual(announced.map(([v, how]) => [v.name, v.path, v.demo.site, how.updated]), [['Video', file, 'example.com', true]]);
   sidebar.poll(t0);
   assert.equal(announced.length, 1);
   // The sidebar can show it: its parent is its demo.
-  assert.equal(sidebar.provider.getParent(announced[0]).id, `demo:${path.join(newHome, name)}`);
+  assert.equal(sidebar.provider.getParent(announced[0][0]).id, `demo:${path.join(newHome, name)}`);
+  // A new demo (recorded on the command line) is new.
+  touch(newHome, other, `${other}.mp4`); touch(newHome, other, `${other}-plan.json`);
+  sidebar.poll(t0); sidebar.poll(t0);
+  assert.deepEqual(announced.map(([v, how]) => [v.demo.site, how.updated]).at(-1), ['example.org', false]);
 
   // One of Stand-in's own commands says so itself, so its video isn't announced twice.
   const execution = {task: {definition: {type: 'stand-in'}, name: 'Add captions', execution: {args: ['captions', path.join(newHome, name, `${name}-plan.json`)]}}};
   sidebar.started(execution);
-  fs.writeFileSync(path.join(newHome, name, `${name}-captions.mp4`), 'done');
+  fs.writeFileSync(file, 'done');
   sidebar.poll(t0); sidebar.poll(t0);
   sidebar.ended(execution);
   sidebar.poll(t0); sidebar.poll(t0);
-  assert.equal(announced.length, 1);
+  assert.equal(announced.length, 2);
   sidebar.dispose();
 });
 
@@ -281,15 +310,60 @@ test('the sidebar shows how long each video is', () => {
 
   const lenHome = path.join(dir, 'stand-in'), name = 'example.com-2026-12-04-05-30';
   fs.mkdirSync(path.join(lenHome, name), {recursive: true});
-  fs.writeFileSync(path.join(lenHome, name, `${name}-original.mp4`), mp4(48.2));
-  fs.writeFileSync(path.join(lenHome, name, `${name}-captions.mp4`), mp4(52));
-  fs.utimesSync(path.join(lenHome, name, `${name}-original.mp4`), new Date(2020, 0, 1), new Date(2020, 0, 1));
+  fs.writeFileSync(path.join(lenHome, name, `${name}.mp4`), mp4(52));
   touch(lenHome, name, `${name}-plan.json`);
   const sidebar = createSidebar(vscode, {homes: () => [lenHome], pollMs: 0});
   const [, demo] = sidebar.provider.getChildren();
-  assert.deepEqual(sidebar.provider.getChildren(demo).slice(0, 2).map(i => i.description), ['0:48', '0:52 · newest']);
+  assert.equal(sidebar.provider.getChildren(demo)[0].description, '0:52');
   // And finds a video's sidebar item, to show and select it when it's made.
-  assert.equal(sidebar.videoItem(path.join(lenHome, name, `${name}-captions.mp4`)).name, 'With captions');
+  assert.equal(sidebar.videoItem(path.join(lenHome, name, `${name}.mp4`)).name, 'Video');
   assert.equal(sidebar.videoItem(path.join(lenHome, 'nope.mp4')), null);
+  sidebar.dispose();
+});
+
+test('when the recorder asks a question in its hidden terminal, the sidebar says so and the terminal is shown, once', () => {
+  const asked = [];
+  const sidebar = createSidebar(vscode, {homes: () => [], pollMs: 0, onQuestion: e => asked.push(e)});
+  const id = `question-${process.pid}-${Date.now()}`;
+  const execution = {task: {definition: {type: 'stand-in', run: id}, name: 'Re-record with effects'}};
+  sidebar.started(execution);
+  fs.writeFileSync(statusFile(id), JSON.stringify({state: 'question'}));
+  const top = sidebar.provider.getChildren()[0];
+  assert.deepEqual([top.label, top.description], ['Waiting for your answer', 'type it in the terminal below']);
+  sidebar.provider.getChildren();
+  assert.deepEqual(asked, [execution]);
+  sidebar.ended(execution);
+  sidebar.dispose();
+});
+
+test('a video still being made is shown, but can\'t be played until it is ready; one being updated says so', () => {
+  const root2 = fs.mkdtempSync(path.join(os.tmpdir(), 'stand-in-making-'));
+  const home2 = path.join(root2, 'stand-in'), name = 'example.com-2026-12-05-18-00';
+  const video = path.join(home2, name, `${name}.mp4`);
+  touch(home2, name, '.footage.mp4');
+  fs.writeFileSync(`${video}.making`, String(process.pid));   // this process is "making" it
+  const announced = [];
+  const sidebar = createSidebar(vscode, {homes: () => [home2], pollMs: 0, settleMs: 0, onNewVideo: v => announced.push(v)});
+  const t0 = Date.now() + 60000;
+  sidebar.poll(t0);
+  const demo = () => sidebar.provider.getChildren()[1];
+  let [item] = sidebar.provider.getChildren(demo());
+  assert.deepEqual([item.name, item.description, item.contextValue, item.command, item.iconPath.id],
+    ['Video', 'being made…', 'making', undefined, 'loading~spin']);
+  // Done: it can be played.
+  touch(home2, name, `${name}-plan.json`);
+  fs.writeFileSync(video, 'made');
+  fs.rmSync(`${video}.making`);
+  sidebar.poll(t0); sidebar.poll(t0);
+  [item] = sidebar.provider.getChildren(demo());
+  assert.deepEqual([item.contextValue, item.command.command], ['video', 'standIn.openVideo']);
+  assert.equal(announced.length, 1);
+  // Being updated (captions added, say): the version before still plays, and it says it's updating.
+  fs.writeFileSync(`${video}.making`, String(process.pid));
+  [item] = sidebar.provider.getChildren(demo());
+  assert.deepEqual([item.description, item.iconPath.id, item.command.command], ['updating…', 'loading~spin', 'standIn.openVideo']);
+  // A marker left by a Stand-in that has stopped doesn't count.
+  fs.writeFileSync(`${video}.making`, '999999999');
+  assert.equal(sidebar.provider.getChildren(demo())[0].description, '');
   sidebar.dispose();
 });

@@ -1,24 +1,57 @@
 'use strict';
 
 // The Stand-in sidebar: a "Record a website" item, whatever Stand-in is doing right now, and the demos in
-// stand-in/, newest first, each with its videos and plan. Everything here runs the extension's commands;
+// stand-in/, newest first, each with its one video and its plan. Everything here runs the extension's commands;
 // nothing is done differently from the Command Palette.
 
 const path = require('node:path');
 const fs = require('node:fs');
+const os = require('node:os');
 
 const HOME = 'stand-in';
 const DEMO_NAME = /^(.+?)-(\d{4})-(\d\d)-(\d\d)-(\d\d)-(\d\d)(?:-(\d+))?$/;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const TASK_WORDS = {
-  'Record website': {label: 'Recording', hint: 'press Shift twice in Chrome to stop', icon: 'record'},
-  'Add captions': {label: 'Adding captions', hint: '', icon: 'comment'},
-  'Re-record with effects': {label: 'Re-recording', hint: 'Chrome is doing your demo again', icon: 'debug-restart'},
-};
+// Where Stand-in says what it's doing right now, for a task (the recorder writes it; see STAND_IN_STATUS).
+const statusFile = id => path.join(os.tmpdir(), `stand-in-status-${id}.json`);
+function readStatus(execution) {
+  const id = execution?.task?.definition?.run;
+  if (!id) return null;
+  try { return JSON.parse(fs.readFileSync(statusFile(id), 'utf8')); } catch { return null; }
+}
+// The top line of the sidebar while Stand-in works: exactly what is happening, and what to do next.
+// `name` is the task's name, for the moment before the recorder has said anything.
+// Re-recording: Chrome ignores the person's mouse and keyboard, so only the demo is recorded.
+const HANDS_OFF = 'Chrome ignores your mouse and keyboard until it’s done, so only the demo is recorded.';
+function describeWork(name, status, now = Date.now()) {
+  const spin = 'loading~spin';
+  switch (status?.state) {
+    case 'opening': return {label: 'Opening Chrome…', hint: '', icon: spin};
+    case 'loading': return {label: `Opening ${status.site ?? 'the website'}…`, hint: '', icon: spin};
+    case 'ready': return {label: 'Ready to record', hint: 'press Shift twice in the page to start', icon: 'circle-large-outline', color: 'charts.green'};
+    case 'recording': return {label: `Recording ${clock(now - (status.since ?? now))}`, hint: 'press Shift twice to stop', icon: 'record', color: 'charts.red'};
+    case 'saving': return {label: 'Saving the recording…', hint: '', icon: spin};
+    case 'finishing': return {label: `Making your video… ${status.percent ?? 0}%`, hint: 'it opens in a separate tab when ready', icon: spin};
+    case 'captions': return {label: `Adding captions… ${status.percent ?? 0}%`, hint: 'it opens in a separate tab when ready', icon: spin};
+    case 're-recording': return {label: `Re-recording: step ${status.step} of ${status.steps}`, hint: status.what ?? '', icon: 'debug-restart', note: HANDS_OFF};
+    case 'rehearsing': return {label: `Rehearsing: step ${status.step} of ${status.steps}`, hint: status.what ?? '', icon: 'debug-restart', note: HANDS_OFF};
+    case 'question': return {label: 'Waiting for your answer', hint: 'type it in the terminal below', icon: 'question', color: 'charts.yellow'};
+  }
+  if (name === 'Add captions') return {label: 'Adding captions…', hint: '', icon: spin};
+  return {label: 'Opening Chrome…', hint: '', icon: spin};
+}
 
 // "0:48", for a video's length; empty when it isn't known.
 const lengthOf = file => { const seconds = videoLength(file); return seconds == null ? '' : clock(seconds * 1000); };
 const clock = ms => { const t = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
+
+// Whether a video is still being made: Stand-in keeps a "<video>.making" file beside it, with its process
+// id, until it's done. One left behind by a Stand-in that has since stopped doesn't count.
+function stillMaking(file) {
+  let pid;
+  try { pid = Number(fs.readFileSync(`${file}.making`, 'utf8')); } catch { return false; }
+  if (!pid) return true;
+  try { process.kill(pid, 0); return true; } catch (error) { return error.code === 'EPERM'; }
+}
 
 // How long an MP4 lasts, in seconds, from its "mvhd" header; null if it can't be read (still being
 // written, say). Only the box headers are read, so it's quick even for a long video.
@@ -69,19 +102,6 @@ function when(date, now = new Date()) {
   return `${MONTHS[date.getMonth()]} ${date.getDate()}${year} ${time}`;
 }
 
-// What a video in a demo's folder is, from the end of its name: -original, -captions-2, -effects-incomplete.
-// (-recording, -polished and -replay are what they were called before.)
-const KINDS = {original: 0, recording: 0, captions: 1, polished: 1, effects: 2, replay: 2};
-const LABELS = ['Original video', 'With captions', 'With effects'];
-function videoKind(demo, file) {
-  const rest = file.slice(demo.length + 1).replace(/\.mp4$/i, '');
-  const match = /^(original|captions|effects|recording|polished|replay)(?:-(\d+))?(-incomplete)?$/.exec(rest);
-  if (!match) return null;
-  const [, kind, n, incomplete] = match;
-  const order = KINDS[kind] * 1000 + (n ? +n : 1) + (incomplete ? 0.5 : 0);
-  return {label: LABELS[KINDS[kind]] + (n ? ` ${n}` : ''), order, incomplete: !!incomplete};
-}
-
 // The site and time of the demo a plan belongs to, from its name: fidelity.com, "Nov 29 9:41".
 function describeDemo(planPath, now = new Date()) {
   const name = path.basename(planPath).replace(/-plan\.json$|\.json$/i, '');
@@ -91,7 +111,36 @@ function describeDemo(planPath, now = new Date()) {
   return {site, when: when(new Date(+y, +mo - 1, +d, +h, +mi), now)};
 }
 
-// The demos in one stand-in/ folder: stand-in/<demo>/<demo>-plan.json and its videos.
+// The name given to a demo (its plan's "title"); read again only when the plan changes.
+const titles = new Map(); // plan → {mtime, title}
+function planTitle(plan) {
+  try {
+    const mtime = fs.statSync(plan).mtimeMs, cached = titles.get(plan);
+    if (cached?.mtime === mtime) return cached.title;
+    let title = '';
+    try { const data = JSON.parse(fs.readFileSync(plan, 'utf8')); if (typeof data?.title === 'string') title = data.title.trim(); } catch {}
+    titles.set(plan, {mtime, title});
+    return title;
+  } catch { return ''; }
+}
+const readJson = file => { try { return JSON.parse(fs.readFileSync(file, 'utf8')) ?? {}; } catch { return {}; } };
+
+// The one video of a demo: the file Stand-in last made (in .video.json), or <demo>.mp4. `making`: being
+// made or updated right now.
+function demoVideo(folder, name, files) {
+  const state = readJson(path.join(folder, '.video.json'));
+  const named = typeof state.file === 'string' ? path.basename(state.file) : null;
+  const file = named && files.includes(named) ? named : files.includes(`${name}.mp4`) ? `${name}.mp4` : null;
+  // Stand-in marks the video it's making with "<video>.making", even before the file is there.
+  const marker = files.find(f => f.endsWith('.mp4.making') && !f.startsWith('.') && stillMaking(path.join(folder, f.slice(0, -'.making'.length))));
+  const making = marker ? marker.slice(0, -'.making'.length) : null;
+  if (!file && !making) return null;
+  const shown = file ?? making;
+  return {file: path.join(folder, shown), exists: !!file, making: !!making, updating: !!making && !!file,
+    captions: !!state.captions};
+}
+
+// The demos in one stand-in/ folder: stand-in/<demo>/<demo>-plan.json and its video.
 function readDemos(home, now = new Date()) {
   let names;
   try { names = fs.readdirSync(home, {withFileTypes: true}); } catch { return []; }
@@ -103,15 +152,8 @@ function readDemos(home, now = new Date()) {
     try { files = fs.readdirSync(folder); } catch { continue; }
     const name = entry.name;
     const plan = files.includes(`${name}-plan.json`) ? path.join(folder, `${name}-plan.json`) : null;
-    const videos = files.filter(f => f.startsWith(`${name}-`) && /\.mp4$/i.test(f))
-      .map(f => ({file: path.join(folder, f), ...videoKind(name, f)})).filter(v => v.label)
-      .sort((a, b) => a.order - b.order);
-    // The newest of a demo's videos stands out, once there is more than one.
-    if (videos.length > 1) {
-      for (const v of videos) { try { v.made = fs.statSync(v.file).mtimeMs; } catch { v.made = 0; } }
-      videos.reduce((a, b) => (b.made > a.made ? b : a)).newest = true;
-    }
-    if (!plan && !videos.length) continue;
+    const video = demoVideo(folder, name, files);
+    if (!plan && !video) continue;
     const parsed = DEMO_NAME.exec(name);
     let date;
     if (parsed) {
@@ -120,11 +162,12 @@ function readDemos(home, now = new Date()) {
     } else {
       try { date = fs.statSync(folder).mtime; } catch { date = new Date(0); }
     }
+    const title = plan ? planTitle(plan) : '';
     demos.push({
-      name, folder, plan, videos, date,
+      name, folder, plan, video, date, title,
       site: parsed ? parsed[1] : name,
       when: parsed ? when(date, now) + (parsed[7] ? ` (${parsed[7]})` : '') : '',
-      captionable: !!plan && files.includes(`${name}-timeline.json`),
+      captionable: !!plan && files.includes('.timeline.json'),
     });
   }
   return demos;
@@ -132,7 +175,8 @@ function readDemos(home, now = new Date()) {
 
 // `onNewVideo(item)`: a video appeared that Stand-in's own commands didn't announce, such as one Copilot
 // or the command line made. It's told once the file has stopped growing.
-function createSidebar(vscode, {homes, onRefresh = () => {}, onNewVideo = () => {}, pollMs = 3000, settleMs = 2500} = {}) {
+// `onQuestion(execution)`: the recorder is asking something in its terminal, which must then be shown.
+function createSidebar(vscode, {homes, onRefresh = () => {}, onNewVideo = () => {}, onQuestion = () => {}, pollMs = 3000, settleMs = 2500} = {}) {
   const changed = new vscode.EventEmitter();
   const running = new Map(); // task execution → {name, started}
   let ticker = null;
@@ -140,22 +184,30 @@ function createSidebar(vscode, {homes, onRefresh = () => {}, onNewVideo = () => 
   const item = (label, props) => Object.assign(new vscode.TreeItem(label, props.collapsible ?? vscode.TreeItemCollapsibleState.None), props);
   const icon = id => new vscode.ThemeIcon(id);
 
-  // The newest video is in bold, in the theme's highlight color, with an icon to match and "newest".
-  const videoItems = demo => demo.videos.map(video => item(
-    video.newest ? {label: video.label, highlights: [[0, video.label.length]]} : video.label, {
-      kind: 'video', path: video.file, contextValue: 'video', demo, original: video.order < 1000, id: `video:${video.file}`,
-      name: video.label, newest: !!video.newest,
-      description: [lengthOf(video.file), video.newest && 'newest', video.incomplete && 'stopped early'].filter(Boolean).join(' · '),
-      tooltip: `${video.newest ? 'The newest video in this demo\n' : ''}${video.file}`,
-      iconPath: video.newest
-        ? new vscode.ThemeIcon(video.incomplete ? 'warning' : 'play-circle', new vscode.ThemeColor('list.highlightForeground'))
-        : icon(video.incomplete ? 'warning' : 'play'),
+  // A demo's one video. While it's being made it can't be played yet: it says so, with a spinner, and
+  // does nothing; while it's being updated, the version before plays.
+  const videoItems = demo => {
+    const video = demo.video;
+    if (!video) return [];
+    if (video.making && !video.exists) return [item('Video', {
+      kind: 'making', path: video.file, contextValue: 'making', demo, name: 'Video', id: `video:${demo.folder}`,
+      description: 'being made…', tooltip: `${video.file}\nStill being made; it opens in a separate tab when ready.`,
+      iconPath: icon('loading~spin'),
+    })];
+    return [item('Video', {
+      kind: 'video', path: video.file, contextValue: 'video', demo, id: `video:${demo.folder}`, name: 'Video',
+      description: video.updating ? 'updating…'
+        : [lengthOf(video.file), video.captions && 'with captions'].filter(Boolean).join(' · '),
+      tooltip: `${video.file}${video.updating ? '\nBeing updated; it opens in a separate tab when ready.' : ''}`,
+      iconPath: icon(video.updating ? 'loading~spin' : 'play-circle'),
       command: {command: 'standIn.openVideo', title: 'Play Video', arguments: [{path: video.file}]},
-    }));
-  const demoItem = (demo, first) => item(demo.site, {
-    kind: 'demo', demo, path: demo.plan ?? demo.videos[0]?.file, planPath: demo.plan,
-    description: demo.when, tooltip: demo.folder, iconPath: icon('device-camera-video'),
-    contextValue: demo.captionable ? 'demo captionable' : demo.plan ? 'demo planned' : 'demo',
+    })];
+  };
+  const demoItem = (demo, first) => item(demo.title || demo.site, {
+    kind: 'demo', demo, path: demo.plan ?? demo.video?.file, planPath: demo.plan,
+    description: demo.title ? [demo.site, demo.when].filter(Boolean).join(' · ') : demo.when,
+    tooltip: `${demo.folder}${demo.title ? '' : '\nRename it to give it a name of your own.'}`, iconPath: icon('device-camera-video'),
+    contextValue: demo.captionable ? 'demo planned captionable' : demo.plan ? 'demo planned' : 'demo',
     collapsible: first ? vscode.TreeItemCollapsibleState.Expanded : vscode.TreeItemCollapsibleState.Collapsed,
     id: `demo:${demo.folder}`,
   });
@@ -172,6 +224,14 @@ function createSidebar(vscode, {homes, onRefresh = () => {}, onNewVideo = () => 
     return demos.sort((a, b) => b.date - a.date || b.name.localeCompare(a.name));
   }
 
+  // A question the recorder asks in its terminal: say so, once, whether or not the sidebar is in view.
+  function checkQuestion(execution, entry) {
+    const reported = readStatus(execution);
+    if (reported?.state === 'question' && !entry.asked) { entry.asked = true; onQuestion(execution); }
+    if (reported?.state !== 'question') entry.asked = false;
+    return reported;
+  }
+
   function children(element) {
     if (element?.demo && element.kind === 'demo') {
       const {demo} = element;
@@ -180,17 +240,20 @@ function createSidebar(vscode, {homes, onRefresh = () => {}, onNewVideo = () => 
         kind: 'plan', path: demo.plan, id: `plan:${demo.plan}`, contextValue: demo.captionable ? 'plan captionable' : 'plan',
         description: 'edit it, or ask Copilot', iconPath: icon('edit'),
         tooltip: `${demo.plan}\nCaptions and effects go here. Edit it yourself, or ask Copilot to.`,
-        command: {command: 'vscode.open', title: 'Open Plan', arguments: [vscode.Uri.file(demo.plan)]},
+        command: {command: 'standIn.openPlan', title: 'Open Plan', arguments: [{kind: 'plan', path: demo.plan}]},
       }));
       return items;
     }
     if (element) return [];
     const top = [];
-    for (const [execution, {name, started}] of running) {
-      const words = TASK_WORDS[name] ?? {label: name, hint: '', icon: 'loading~spin'};
-      top.push(item(`${words.label} ${clock(Date.now() - started)}`, {
-        kind: 'running', execution, contextValue: 'running', iconPath: icon(words.icon),
-        description: words.hint, tooltip: `${words.label}. Stop saves what has been made so far.`,
+    for (const [execution, entry] of running) {
+      const {name} = entry;
+      const reported = checkQuestion(execution, entry);
+      const work = describeWork(name, reported);
+      top.push(item(work.label, {
+        kind: 'running', execution, contextValue: 'running', id: `running:${execution.task?.definition?.run ?? name}`,
+        iconPath: work.color ? new vscode.ThemeIcon(work.icon, new vscode.ThemeColor(work.color)) : icon(work.icon),
+        description: work.hint, tooltip: `${work.label}${work.hint ? `: ${work.hint}` : ''}.${work.note ? ` ${work.note}` : ''} Stop ends it: a recording keeps what was recorded so far; otherwise your video stays as it was.`,
       }));
     }
     const demos = allDemos();
@@ -222,31 +285,40 @@ function createSidebar(vscode, {homes, onRefresh = () => {}, onNewVideo = () => 
   // folders are also looked at every few seconds; the list is redrawn only when something changed.
   let known = null, lastSeen = '';
   const growing = new Map(); // video file → size when first seen
+  const stamp = file => { try { return fs.statSync(file).mtimeMs; } catch { return 0; } };
   function poll(now = Date.now()) {
     const demos = allDemos();
     const videos = demos.flatMap(demo => videoItems(demo));
-    const seen = demos.map(d => `${d.folder}:${d.plan ? 1 : 0}:${d.videos.map(v => v.file).join(',')}`).join('|');
+    const seen = demos.map(d => `${d.folder}:${d.plan ? 1 : 0}:${d.title}:${d.video ? d.video.file + (d.video.making ? '*' : '') + stamp(d.video.file) : ''}`).join('|');
     if (seen !== lastSeen) { lastSeen = seen; changed.fire(); }
-    if (!known) { known = new Set(videos.map(v => v.path)); return; }
+    if (!known) { known = new Map(videos.filter(v => v.kind === 'video').map(v => [v.path, stamp(v.path)])); return; }
     const present = new Set(videos.map(v => v.path));
-    for (const file of known) if (!present.has(file)) known.delete(file);
+    for (const file of known.keys()) if (!present.has(file)) known.delete(file);
     for (const video of videos) {
-      if (known.has(video.path)) continue;
-      // Stand-in's own commands say when their video is ready.
-      if (busy(video.demo.folder)) { known.add(video.path); continue; }
+      if (video.kind !== 'video' || video.demo.video.making) continue;
       let stat;
       try { stat = fs.statSync(video.path); } catch { continue; }
+      if (known.get(video.path) === stat.mtimeMs) continue;
+      // Stand-in's own commands say when their video is ready.
+      if (busy(video.demo.folder)) { known.set(video.path, stat.mtimeMs); continue; }
       if (growing.get(video.path) !== stat.size || now - stat.mtimeMs < settleMs) { growing.set(video.path, stat.size); continue; }
       growing.delete(video.path);
-      known.add(video.path);
-      onNewVideo(video);
+      const updated = known.has(video.path) || [...known.keys()].some(f => path.dirname(f) === video.demo.folder);
+      known.set(video.path, stat.mtimeMs);
+      onNewVideo(video, {updated});
     }
   }
   const poller = pollMs ? setInterval(() => { try { poll(); } catch {} }, pollMs) : null;
   poller?.unref?.();
   if (pollMs) try { poll(); } catch {}
   // What's there now is known: used when one of Stand-in's own commands finishes, since it says so itself.
-  const settle = () => { if (known) for (const demo of allDemos()) for (const v of demo.videos) known.add(v.file); };
+  const settle = () => {
+    if (!known) return;
+    for (const demo of allDemos()) if (demo.video?.exists) {
+      for (const f of known.keys()) if (path.dirname(f) === demo.folder) known.delete(f);
+      known.set(demo.video.file, stamp(demo.video.file));
+    }
+  };
 
   let pending = null;
   const refresh = () => {
@@ -256,7 +328,10 @@ function createSidebar(vscode, {homes, onRefresh = () => {}, onNewVideo = () => 
 
   // A timer on the "Recording 0:12" line while Stand-in runs.
   const tick = () => {
-    if (running.size && !ticker) ticker = setInterval(() => changed.fire(), 1000);
+    if (running.size && !ticker) {
+      ticker = setInterval(() => { for (const [execution, entry] of running) checkQuestion(execution, entry); changed.fire(); }, 1000);
+      ticker.unref?.();
+    }
     if (!running.size && ticker) { clearInterval(ticker); ticker = null; }
   };
   const isOurs = execution => execution?.task?.definition?.type === 'stand-in';
@@ -268,6 +343,8 @@ function createSidebar(vscode, {homes, onRefresh = () => {}, onNewVideo = () => 
   }
   function ended(execution) {
     if (!isOurs(execution)) return;
+    const id = execution.task?.definition?.run;
+    if (id) try { fs.rmSync(statusFile(id), {force: true}); } catch {}
     settle();
     running.delete(execution);
     tick();
@@ -292,4 +369,4 @@ function createSidebar(vscode, {homes, onRefresh = () => {}, onNewVideo = () => 
     dispose() { clearInterval(ticker); clearInterval(poller); clearTimeout(pending); changed.dispose?.(); }};
 }
 
-module.exports = {createSidebar, describeDemo, readDemos, videoKind, videoLength, when, HOME};
+module.exports = {createSidebar, describeDemo, describeWork, statusFile, readDemos, videoLength, when, HOME};

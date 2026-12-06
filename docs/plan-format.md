@@ -1,14 +1,15 @@
 # Plan format
 
 Stand-in writes a JSON plan for each video it records, beside the video in the demo's folder
-(`stand-in/<demo>/<demo>-plan.json`; older demos have theirs in `demos/`). Edit it yourself, or ask
+(`stand-in/<demo>/<demo>-plan.json`). Edit it yourself, or ask
 Copilot to, then **add captions** to the video you recorded (`stand-in captions <plan>`, or
 **Stand-in: Add Captions**) or **re-record with effects** in the browser (`stand-in effects <plan>`, or
-**Stand-in: Re-record with Effects**). Both make a new video; neither modifies the original. A generated
-plan looks like:
+**Stand-in: Re-record with Effects**). Both update the demo's one video, `stand-in/<demo>/<demo>.mp4`,
+once the new version is ready; a demo has no other versions. A generated plan looks like:
 
 ```json
 {
+  "title": "Product tour",
   "url": "https://example.com/",
   "viewport": {"width": 1440, "height": 810},
   "fps": 60,
@@ -24,12 +25,16 @@ plan looks like:
 
 `url` is the actual page at the start of capture. `profileDir` is relative to the plan and contains
 the browser session; do not share it. Re-recording with a session asks for approval. `audio` enables tab
-audio when re-recording. `--output` chooses a new video path.
+audio when re-recording. `title` is the demo's name, shown in the sidebar; its video is named after it
+and the site (`example.com-product-tour.mp4`). Set it with **Rename Demo** in the sidebar or
+`stand-in rename <plan> "<name>"`. `--output` saves to a separate video instead of updating the demo's.
 
 ## Adding captions
 
-`captions` works on the video you recorded, using the demo's `-timeline.json` file, which says
-when each recorded step happened. It doesn't open the site. From the plan it uses:
+`captions` works on the demo's latest recording, which Stand-in keeps without captions in the demo's
+folder (`.footage.mp4`, hidden), with a `.timeline.json` file saying when each step happened in it, and
+draws the plan's captions on afresh each time. A plan with no captions gives the recording as it is,
+which is how captions are taken off. It doesn't open the site. From the plan it uses:
 
 - `caption` steps: shown just after the step before them, and gone a moment after the action they
   describe (see [Captions](#captions)). If there isn't time to read a caption before that action, the
@@ -41,8 +46,11 @@ when each recorded step happened. It doesn't open the site. From the plan it use
 Steps are matched to the recording in order, by action and target; a step whose target you edited
 still matches. Steps you added (other than captions and waits), highlights, and the settings `pace`,
 `pauseAfter`, `cursor`, `cursorColor`, `cursorSize`, `clickEffect`, `accent` and `zoom` only apply when
-re-recording with effects. A video with sound gets captions only. The result is `<demo>-captions.mp4` in
-the demo's folder; a re-recording is `<demo>-effects.mp4`.
+re-recording with effects. A video with sound gets captions only.
+
+A re-recording with effects replaces the kept recording, and its captions are added the same way
+afterwards, so they can still be changed without re-recording. If a re-recording fails, the demo's
+video is left as it was, and what it got through is kept as `.last-attempt.mp4` for a look.
 
 ## Settings
 
@@ -118,7 +126,7 @@ menu that opened because you pointed at a nav item, recording adds an optional `
 item first. Resting the pointer on something that opens a menu or shows a tip, without clicking, becomes a
 `hover` step with `"ms": 1000`, so a re-recording holds it there for a second.
 When re-recording, if a step's target is hidden in a closed menu, Stand-in points at (or clicks) the item that
-opens it, so older plans without the `hover` step still work. Password input is not captured;
+opens it, so plans without the `hover` step work too. Password input is not captured;
 replace `SET-ME` placeholders only after reviewing the plan and the sensitivity of the value. Captured
 actions are approximate: review selectors, waits, navigation and session state before re-recording. The
 [JSON schema](../tools/recorder/plan.schema.json) provides editor completion.
