@@ -3534,7 +3534,9 @@ export {Actor, captureInit, keepEvalInit, keepInOneTab, listenersInit, normalise
   captionEnds, liveCapture, liveRecording, makePlayable, matchTimeline, captionPlan, readTimeline, recordToFile, requireSupportedNode, saveTimeline, StepBuilder};
 
 if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href)
-  quickMain().catch(async error => {
+  // Exit as soon as the work is done: a safety timer left running (such as the one for a recording
+  // that won't stop) mustn't keep the video waiting to open.
+  quickMain().then(() => process.exit(process.exitCode ?? 0), async error => {
     if (error instanceof Cancelled) { log(error.message); process.exit(0); }
     await writeResult({ok: false, error: error.message, link: error.link});
     if (error instanceof UserError) die(error.message);
