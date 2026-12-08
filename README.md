@@ -342,9 +342,8 @@ share with colleagues. The [plan reference](docs/plan-format.md) covers editing 
 
 ## Related projects
 
-Stand-in builds on Chrome's native tab recorder, first packaged by Paul Irish's
-[chrome-capture](https://github.com/paulirish/chrome-capture), with browser control from Playwright and
-video conversion by [mediabunny](https://mediabunny.dev). If you only ever need one take and never
+Stand-in records with Chrome's own tab recorder (Chrome 153 and later), with browser control from
+Playwright and video conversion by [mediabunny](https://mediabunny.dev). If you only ever need one take and never
 re-record, a screen recorder such as Loom may be simpler. For scripted videos, see
 [webreel](https://webreel.dev/) and Playwright's screencast API. For turning clicks into steps, see
 [Chrome DevTools Recorder](https://developer.chrome.com/docs/devtools/recorder), Playwright `codegen`,
