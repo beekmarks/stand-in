@@ -29,6 +29,22 @@ audio when re-recording. `title` is the demo's name, shown in the sidebar; its v
 and the site (`example.com-product-tour.mp4`). Set it with **Rename Demo** in the sidebar or
 `stand-in rename <plan> "<name>"`. `--output` saves to a separate video instead of updating the demo's.
 
+## Settings for the next demo
+
+The settings that apply to a whole demo (`viewport`, `zoom`, `leadInMs`, `tailMs`, `captionSize`, `pace`,
+`pauseAfter`, `cursor`, `cursorColor`, `cursorSize`, `clickEffect` and `accent`) can be chosen before a
+demo is recorded, in the **Settings** panel or in `stand-in/.next-demo.json`:
+
+```json
+{"settings": {"cursorSize": 40, "pace": "relaxed"}, "newest": {"demo": "<newest demo>", "settings": {...}}}
+```
+
+A new demo starts with those settings, unless the newest demo's settings were changed after the file
+was saved; then it starts with the newest demo's. `newest` records what the newest demo's settings were
+when the file was saved, so Stand-in can tell. The new demo's plan lists the settings it started with.
+The video size and zoom are used while recording by hand. Lead-in and tail are applied as soon as the
+video is made (and again by `captions`). The rest take effect when the demo is re-recorded with effects.
+
 ## Adding captions
 
 `captions` works on the demo's latest recording, which Stand-in keeps without captions in the demo's
@@ -140,7 +156,7 @@ appears. A caption followed by another caption, or with nothing after it, stays 
 or the end. To keep a caption up across several actions, add `"until": "next caption"`:
 
 ```json
-{"action": "caption", "text": "Find a fund and compare it", "until": "next caption"}
+{"action": "caption", "text": "Open the pricing page and compare plans", "until": "next caption"}
 ```
 
 It then stays until the next caption step; `{"action": "caption", "text": null}` takes it away.

@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const crypto = require('node:crypto');
 const {spawnSync} = require('node:child_process');
 const {createSidebar, describeDemo, readDemos, statusFile, HOME} = require('./sidebar.cjs');
+const {createSettingsPanel} = require('./settings.cjs');
 
 const NODE_DOWNLOAD = 'https://nodejs.org/en/download';
 const MIN_NODE = 22;
@@ -53,6 +54,35 @@ async function playInEditor(vscode, file) {
 
 const HELP_URL = 'https://github.com/beekmarks/stand-in#how-it-works';
 
+// Whether GitHub Copilot is installed. Without it, Stand-in doesn't offer what only Copilot can do. (A VS
+// Code without the extensions API, as in tests, is taken to have it.)
+function copilotInstalled(vscode) {
+  const find = vscode.extensions?.getExtension?.bind(vscode.extensions);
+  return find ? !!(find('GitHub.copilot-chat') ?? find('GitHub.copilot')) : true;
+}
+
+// Adding a caption by hand: the plan opens with an example caption before its first step, its text
+// selected, ready to type over. Nothing is saved until you save.
+const EXAMPLE_CAPTION = 'Say what this step shows';
+async function addExampleCaption(vscode, planPath) {
+  const editor = await openPlanBeside(vscode, planPath);
+  const document = editor?.document;
+  const text = document?.getText() ?? '';
+  const steps = /"steps"\s*:\s*\[([ \t]*\r?\n([ \t]*))?/.exec(text);
+  if (!editor || !steps) return editor;
+  const indent = steps[2] ?? '    ';
+  const line = `{"action": "caption", "text": "${EXAMPLE_CAPTION}"},`;
+  const at = steps.index + steps[0].length;
+  const insert = steps[1] ? `${line}\n${indent}` : `\n${indent}${line}`;
+  await editor.edit(edit => edit.insert(document.positionAt(at), insert));
+  const start = text.length && document.getText().indexOf(EXAMPLE_CAPTION, at);
+  if (start > 0 && vscode.Selection) {
+    editor.selection = new vscode.Selection(document.positionAt(start), document.positionAt(start + EXAMPLE_CAPTION.length));
+    editor.revealRange?.(editor.selection);
+  }
+  return editor;
+}
+
 // Opens a demo's plan for editing beside its video, so you can see what you're changing.
 async function openPlanBeside(vscode, planPath) {
   const demo = readDemos(path.dirname(path.dirname(planPath))).find(d => d.folder === path.dirname(planPath));
@@ -62,7 +92,7 @@ async function openPlanBeside(vscode, planPath) {
     await vscode.commands.executeCommand('vscode.openWith', vscode.Uri.file(video.file), 'vscode.videoPreview',
       {viewColumn: left, preview: false, preserveFocus: true}).catch(() => {});
   }
-  await vscode.window.showTextDocument(vscode.Uri.file(planPath), {preview: false, ...(video ? {viewColumn: right} : {})});
+  return vscode.window.showTextDocument(vscode.Uri.file(planPath), {preview: false, ...(video ? {viewColumn: right} : {})});
 }
 
 // The terminal with a Stand-in job's technical details. It stays out of the way unless asked for, or
@@ -79,16 +109,18 @@ function planContents(plan) {
   const steps = Array.isArray(plan?.steps) ? plan.steps : [];
   return {
     captions: steps.some(step => step?.action === 'caption' && step.text),
+    // A start or end set for the demo (in the Settings panel, say): Add Captions applies them too.
+    timing: plan?.leadInMs !== undefined || plan?.tailMs !== undefined,
     effects: EFFECT_SETTINGS.some(key => plan?.[key] !== undefined) ||
       steps.some(step => step?.action === 'highlight' || step?.pauseAfter !== undefined),
   };
 }
 
-// A demo's name in its video's file name, as the recorder makes it: "529 Search!" → 529-search.
+// A demo's name in its video's file name, as the recorder makes it: "Product Tour!" → product-tour.
 const slug = text => String(text ?? '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
   .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60).replace(/-+$/, '');
 const DATED = /^(.+?)-\d{4}-\d\d-\d\d-\d\d-\d\d/;
-// Names a demo: the plan's "title", and its video renamed to match (fidelity.com-529-search.mp4). An empty
+// Names a demo: the plan's "title", and its video renamed to match (example.net-product-tour.mp4). An empty
 // name takes it off.
 function renameDemo(planPath, title) {
   const folder = path.dirname(planPath), name = path.basename(folder);
@@ -138,7 +170,8 @@ function websiteAddress(value) {
 // The commands, and `homes`: the stand-in/ folders the sidebar lists.
 // `busy(folder)`: whether Stand-in is working on that demo now; `selected()`: what's selected in the sidebar.
 function createCommands(vscode, extensionPath, {runtime = () => recorderRuntime(), memory, workspaceMemory,
-  videosFolder = defaultFolder, busy = () => false, selected = () => [], refresh = () => {}, reveal = async () => {}} = {}) {
+  videosFolder = defaultFolder, busy = () => false, selected = () => [], refresh = () => {}, reveal = async () => {},
+  settingsPanel = null, copilot = () => copilotInstalled(vscode)} = {}) {
   const recorder = path.join(extensionPath, 'tools', 'recorder', 'record.mjs');
   const remember = (store, key, value) => store?.update(key, value);
 
@@ -301,10 +334,12 @@ function createCommands(vscode, extensionPath, {runtime = () => recorderRuntime(
       await withPlan('captions', 'Add captions', 'Choose the plan of the demo to add captions to', planOf(item), async plan => {
         const contents = readPlan(plan);
         // No captions in the plan but some on the video: they were taken out, so Add Captions takes them off.
-        if (!contents || contents.captions || videoState(plan).captions) return true;
-        const choice = await vscode.window.showInformationMessage(
+        if (!contents || contents.captions || contents.timing || videoState(plan).captions) return true;
+        const choice = copilot() ? await vscode.window.showInformationMessage(
           'This demo has no captions yet. Ask Copilot to write them, or add caption steps to the plan yourself, then choose Add Captions again.',
-          'Ask Copilot', 'Edit Plan');
+          'Ask Copilot', 'Edit Plan')
+          : await vscode.window.showInformationMessage(
+            'This demo has no captions yet. Add caption steps to its plan, save it, then choose Add Captions again.', 'Add a Caption');
         await nextStep(choice, plan, 'captions');
         return false;
       });
@@ -312,17 +347,37 @@ function createCommands(vscode, extensionPath, {runtime = () => recorderRuntime(
     async reRecord(item) {
       await withPlan('effects', 'Re-record with effects', 'Choose the plan of the demo to re-record', planOf(item), async plan => {
         const contents = readPlan(plan);
-        if (!contents || contents.effects) return true;
-        const choice = await vscode.window.showInformationMessage(
+        // From the Settings panel, the change is what's being re-recorded.
+        if (item?.fromSettings || !contents || contents.effects) return true;
+        const choice = copilot() ? await vscode.window.showInformationMessage(
           'This demo has no effects yet, such as highlights, a slower pace or a different cursor. Ask Copilot to add them, or ' +
           'edit the plan yourself. If the website has changed, re-record it as it is.',
-          'Ask Copilot', 'Edit Plan', 'Re-record Anyway');
+          'Ask Copilot', 'Edit Plan', 'Re-record Anyway')
+          : await vscode.window.showInformationMessage(
+            'This demo has no effects yet, such as a slower pace or a different cursor. Choose them in Settings, or add highlights ' +
+            'to the plan. If the website has changed, re-record it as it is.',
+            'Open Settings', 'Edit Plan', 'Re-record Anyway');
         if (choice === 'Re-record Anyway') return true;
         await nextStep(choice, plan, 'effects');
         return false;
       });
     },
-    async askCopilot(item) { await askCopilot(planOf(item), 'change'); },
+    async askCopilot(item) { await askCopilot(planOf(item), item?.ask === 'captions' ? 'captions' : 'change'); },
+    // The Settings panel: for the demo it was chosen on, or (from the top of the sidebar) the next demo.
+    async settings(item) {
+      const panel = settingsPanel?.();
+      if (!panel) return;
+      const plan = planOf(item);
+      if (plan) {
+        const {site, when} = describeDemo(plan);
+        let title = '';
+        try { title = String(JSON.parse(fs.readFileSync(plan, 'utf8')).title ?? '').trim(); } catch {}
+        return panel.open({kind: 'demo', plan, label: title ? `"${title}" Demo` : `${site} Demo${when ? `, ${when}` : ''}`});
+      }
+      const folder = await outputFolder();
+      if (!folder) return;
+      panel.open({kind: 'next', home: path.join(folder, HOME)});
+    },
     // Gives a demo a name of your own, shown in the sidebar and used for its video's file name.
     async rename(item) {
       const plan = planOf(item);
@@ -339,7 +394,7 @@ function createCommands(vscode, extensionPath, {runtime = () => recorderRuntime(
       const typed = await vscode.window.showInputBox({
         title: `Name the ${site} demo${when ? ` from ${when}` : ''}`,
         prompt: `Shown in the sidebar; the video is named after it too (${site}-<name>.mp4). Leave it empty to take the name off.`,
-        placeHolder: '529 search', value: current, ignoreFocusOut: true,
+        placeHolder: 'product tour', value: current, ignoreFocusOut: true,
         validateInput: value => !value.trim() || slug(value) ? null : 'Use letters or numbers in the name.',
       });
       if (typed === undefined) return;
@@ -402,6 +457,8 @@ function createCommands(vscode, extensionPath, {runtime = () => recorderRuntime(
   async function nextStep(choice, planPath, kind) {
     if (choice === 'Ask Copilot') await askCopilot(planPath, kind);
     else if (choice === 'Edit Plan') await openPlanBeside(vscode, planPath);
+    else if (choice === 'Add a Caption') await addExampleCaption(vscode, planPath);
+    else if (choice === 'Open Settings') await commands.settings({planPath});
   }
   // Opens Copilot Chat with a request about this demo typed in, ready to change and send.
   async function askCopilot(planPath, kind) {
@@ -447,8 +504,9 @@ const planOf = item => (typeof item?.planPath === 'string' ? item.planPath
 function activate(context) {
   const vscode = require('vscode');
   let sidebar, view;
+  let settingsPanel;
   const {homes, ...commands} = createCommands(vscode, context.extensionPath,
-    {memory: context.globalState, workspaceMemory: context.workspaceState,
+    {memory: context.globalState, workspaceMemory: context.workspaceState, settingsPanel: () => settingsPanel,
       busy: folder => sidebar?.busy(folder), selected: () => view?.selection, refresh: () => sidebar?.refresh(),
       // A video Stand-in just made: shown and selected in the sidebar, under its demo.
       reveal: async file => { const video = sidebar?.videoItem(file); if (video) await view?.reveal(video, {select: true, focus: false, expand: true}); }});
@@ -468,6 +526,19 @@ function activate(context) {
     // A question only the terminal can take: show it.
     onQuestion: execution => { showDetails(vscode, execution?.task?.name ?? '').catch(() => {}); }});
   commands.refresh = async () => sidebar.refresh();
+  // The panel's buttons do what the sidebar's do, for the demo the panel shows.
+  settingsPanel = createSettingsPanel(vscode, {run: async (action, target) => {
+    if (action === 'record') return commands.record();
+    if (action === 'captions') return commands.addCaptions({planPath: target.plan, fromSettings: true});
+    if (action === 'effects') return commands.reRecord({planPath: target.plan, fromSettings: true});
+    if (action === 'askCaptions') return commands.askCopilot({planPath: target.plan, ask: 'captions'});
+    if (action === 'addCaption') return addExampleCaption(vscode, target.plan);
+  }, copilot: () => copilotInstalled(vscode)});
+  // Copilot's buttons and hints show only when it's installed (and appear once it is).
+  const showCopilot = () => vscode.commands.executeCommand('setContext', 'standIn.copilot', copilotInstalled(vscode));
+  showCopilot();
+  if (vscode.extensions?.onDidChange) context.subscriptions.push(vscode.extensions.onDidChange(showCopilot));
+  context.subscriptions.push(settingsPanel);
   for (const [name, handler] of Object.entries(commands)) {
     context.subscriptions.push(vscode.commands.registerCommand(`standIn.${name}`, async (...args) => {
       try { await handler(...args); }
@@ -494,4 +565,5 @@ function activate(context) {
   context.subscriptions.push(vscode.workspace.onDidChangeWorkspaceFolders(watch), {dispose: () => watchers.forEach(w => w.dispose())});
 }
 
-module.exports = {activate, createCommands, checkNode, copilotRequest, defaultFolder, planContents, recorderRuntime, renameDemo, slug, websiteAddress};
+module.exports = {activate, addExampleCaption, createCommands, checkNode, copilotInstalled, copilotRequest, defaultFolder, planContents,
+  recorderRuntime, renameDemo, slug, websiteAddress};

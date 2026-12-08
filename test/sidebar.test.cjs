@@ -13,24 +13,24 @@ const touch = (...parts) => { const file = path.join(...parts); fs.mkdirSync(pat
 
 // Three demos and some things that aren't demos.
 const home = path.join(root, 'work', 'stand-in');
-const older = 'wikipedia.org-2026-11-22-14-05', newer = 'fidelity.com-2026-11-29-09-41';
+const older = 'wikipedia.org-2026-11-22-14-05', newer = 'example.net-2026-11-29-09-41';
 // Only re-recorded, never recorded here: no recording to add captions to.
 touch(home, older, `${older}.mp4`);
 touch(home, older, `${older}-plan.json`);
 touch(home, newer, `${newer}.mp4`);
 touch(home, newer, `${newer}-plan.json`);
-fs.writeFileSync(path.join(home, newer, `${newer}-plan.json`), JSON.stringify({url: 'https://www.fidelity.com/', pace: 'relaxed', steps: [{action: 'caption', text: 'Hi'}]}));
+fs.writeFileSync(path.join(home, newer, `${newer}-plan.json`), JSON.stringify({url: 'https://www.example.net/', pace: 'relaxed', steps: [{action: 'caption', text: 'Hi'}]}));
 touch(home, newer, '.footage.mp4');
 touch(home, newer, '.timeline.json');
 touch(home, newer, 'notes.txt');
 // A demo with a name.
-const named = 'fidelity.com-2026-11-30-08-00';
+const named = 'example.net-2026-11-30-08-00';
 touch(home, named, `${named}-plan.json`);
-fs.writeFileSync(path.join(home, named, `${named}-plan.json`), JSON.stringify({title: '529 search', url: 'https://www.fidelity.com/', steps: []}));
-touch(home, named, 'fidelity.com-529-search.mp4');
+fs.writeFileSync(path.join(home, named, `${named}-plan.json`), JSON.stringify({title: 'product tour', url: 'https://www.example.net/', steps: []}));
+touch(home, named, 'example.net-product-tour.mp4');
 touch(home, named, '.footage.mp4');
 touch(home, named, '.timeline.json');
-fs.writeFileSync(path.join(home, named, '.video.json'), JSON.stringify({file: 'fidelity.com-529-search.mp4', captions: true}));
+fs.writeFileSync(path.join(home, named, '.video.json'), JSON.stringify({file: 'example.net-product-tour.mp4', captions: true}));
 touch(home, '.sessions', 'stand-in', 'Default', 'Cookies');
 fs.mkdirSync(path.join(home, 'empty folder'), {recursive: true});
 const text = i => i.name ?? i.label;
@@ -56,7 +56,7 @@ test('the sidebar lists each demo with its one video and its plan', () => {
   const demos = readDemos(home, new Date(2026, 11, 1));
   assert.deepEqual(demos.map(d => d.name).sort(), [newer, named, older].sort());
   const demo = demos.find(d => d.name === newer);
-  assert.equal(demo.site, 'fidelity.com');
+  assert.equal(demo.site, 'example.net');
   assert.equal(demo.when, 'Nov 29 9:41');
   assert.equal(demo.captionable, true);
   assert.equal(demo.video.file, path.join(home, newer, `${newer}.mp4`));
@@ -65,7 +65,7 @@ test('the sidebar lists each demo with its one video and its plan', () => {
   // The video Stand-in last made, named after the demo.
   const one = demos.find(d => d.name === named);
   assert.deepEqual([one.title, one.video.file, one.video.captions, one.captionable],
-    ['529 search', path.join(home, named, 'fidelity.com-529-search.mp4'), true, true]);
+    ['product tour', path.join(home, named, 'example.net-product-tour.mp4'), true, true]);
   assert.deepEqual(readDemos(path.join(root, 'nowhere')), []);
 });
 
@@ -73,8 +73,8 @@ test('the sidebar starts with Record, then the demos newest first; a demo has it
   const sidebar = createSidebar(vscode, {homes: () => [home, path.join(root, 'work', 'stand-in'), path.join(root, 'missing', 'stand-in')]});
   const top = sidebar.provider.getChildren();
   // A named demo shows its name, then its site and when.
-  assert.deepEqual(top.map(i => [i.label, i.description]), [['Record a website…', undefined], ['529 search', 'fidelity.com · Nov 30 8:00'],
-    ['fidelity.com', 'Nov 29 9:41'], ['wikipedia.org', 'Nov 22 14:05']]);
+  assert.deepEqual(top.map(i => [i.label, i.description]), [['Record a website…', undefined], ['product tour', 'example.net · Nov 30 8:00'],
+    ['example.net', 'Nov 29 9:41'], ['wikipedia.org', 'Nov 22 14:05']]);
   assert.equal(top[0].command.command, 'standIn.record');
   assert.equal(top[1].contextValue, 'demo planned captionable');
   assert.equal(top[3].contextValue, 'demo planned');
@@ -84,7 +84,7 @@ test('the sidebar starts with Record, then the demos newest first; a demo has it
   assert.deepEqual(inside.map(i => [text(i), i.description]), [['Video', 'with captions'], ['Plan', 'edit it, or ask Copilot']]);
   assert.equal(inside[0].iconPath.id, 'play-circle');
   assert.equal(inside[0].command.command, 'standIn.openVideo');
-  assert.equal(inside[0].path, path.join(home, named, 'fidelity.com-529-search.mp4'));
+  assert.equal(inside[0].path, path.join(home, named, 'example.net-product-tour.mp4'));
   assert.equal(inside.at(-1).command.command, 'standIn.openPlan');
   assert.equal(inside.at(-1).contextValue, 'plan captionable');
   assert.deepEqual(sidebar.provider.getChildren(top[2]).map(text), ['Video', 'Plan']);
@@ -103,8 +103,8 @@ test('while Stand-in works, the sidebar says exactly what is happening, from wha
   assert.equal(top().label, 'Opening Chrome…');
   assert.equal(top().contextValue, 'running');
   assert.equal(sidebar.provider.getChildren()[1].label, 'Record a website…');
-  report({state: 'loading', site: 'fidelity.com'});
-  assert.equal(top().label, 'Opening fidelity.com…');
+  report({state: 'loading', site: 'example.net'});
+  assert.equal(top().label, 'Opening example.net…');
   report({state: 'ready'});
   assert.deepEqual([top().label, top().description], ['Ready to record', 'press Shift twice in the page to start']);
   // Only once Shift has been pressed twice: Recording, with a timer from that moment.

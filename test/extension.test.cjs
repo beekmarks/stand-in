@@ -308,9 +308,9 @@ test('a problem with a fix on the web gets a button for it', async () => {
 });
 
 test('with nothing to add yet, Add Captions and Re-record with Effects say how, and Ask Copilot types the request', async () => {
-  const planPath = '/videos/stand-in/fidelity.com-2026-11-29-09-41/fidelity.com-2026-11-29-09-41-plan.json';
+  const planPath = '/videos/stand-in/example.net-2026-11-29-09-41/example.net-2026-11-29-09-41-plan.json';
   const plain = {uri: {scheme: 'file', fsPath: planPath}, isDirty: false,
-    getText: () => JSON.stringify({url: 'https://www.fidelity.com/', viewport: {width: 1280, height: 720}, steps: [{action: 'click', target: {text: 'Go'}}]})};
+    getText: () => JSON.stringify({url: 'https://www.example.net/', viewport: {width: 1280, height: 720}, steps: [{action: 'click', target: {text: 'Go'}}]})};
   const ask = fixture({documentsOpen: [plain], messageChoice: 'Ask Copilot', folders: [{name: 'Videos', uri: {scheme: 'file', fsPath: '/videos'}}]});
   await ask.commands.addCaptions({kind: 'demo', planPath});
   assert.equal(ask.tasks.length, 0);
@@ -318,8 +318,8 @@ test('with nothing to add yet, Add Captions and Re-record with Effects say how, 
   assert.deepEqual(ask.messages[0].items, ['Ask Copilot', 'Edit Plan']);
   // The request starts with /stand-in, so Copilot uses the skill, and names the plan; agent mode, not sent.
   assert.deepEqual(ask.commandsRun[0], ['workbench.action.chat.open', {isPartialQuery: true, mode: 'agent',
-    query: '/stand-in Add captions to my fidelity.com demo from Nov 29 9:41 ' +
-      '(plan: stand-in/fidelity.com-2026-11-29-09-41/fidelity.com-2026-11-29-09-41-plan.json). ' +
+    query: '/stand-in Add captions to my example.net demo from Nov 29 9:41 ' +
+      '(plan: stand-in/example.net-2026-11-29-09-41/example.net-2026-11-29-09-41-plan.json). ' +
       'Put a short caption before each main step, saying what it shows.'}]);
 
   const edit = fixture({documentsOpen: [plain], messageChoice: 'Edit Plan'});
@@ -338,18 +338,20 @@ test('with nothing to add yet, Add Captions and Re-record with Effects say how, 
   // The sidebar's Ask Copilot button, without Copilot Chat: the request is copied instead.
   const noChat = fixture({chat: false});
   await noChat.commands.askCopilot({kind: 'plan', path: planPath});
-  assert.equal(noChat.clipboard[0], `/stand-in Change my fidelity.com demo from Nov 29 9:41 (plan: ${planPath}): `);
+  assert.equal(noChat.clipboard[0], `/stand-in Change my example.net demo from Nov 29 9:41 (plan: ${planPath}): `);
   // From a video in the sidebar: its demo's plan.
   const fromVideo = fixture({});
   await fromVideo.commands.askCopilot({kind: 'video', path: '/videos/x.mp4', demo: {plan: planPath}});
-  assert.match(fromVideo.commandsRun[0][1].query, /^\/stand-in Change my fidelity\.com demo from Nov 29 9:41 \(plan: /);
+  assert.match(fromVideo.commandsRun[0][1].query, /^\/stand-in Change my example\.net demo from Nov 29 9:41 \(plan: /);
   assert.match(noChat.messages[0].message, /Copilot Chat isn't available\. This request is copied/);
 });
 
 test('what counts as captions and effects in a plan', () => {
   const {planContents} = require('../extension.cjs');
-  assert.deepEqual(planContents({viewport: {width: 1}, steps: [{action: 'caption', text: null}]}), {captions: false, effects: false});
-  assert.deepEqual(planContents({steps: [{action: 'caption', text: 'Hi'}]}), {captions: true, effects: false});
+  assert.deepEqual(planContents({viewport: {width: 1}, steps: [{action: 'caption', text: null}]}), {captions: false, timing: false, effects: false});
+  assert.deepEqual(planContents({steps: [{action: 'caption', text: 'Hi'}]}), {captions: true, timing: false, effects: false});
+  // A start or end of its own: Add Captions has something to add.
+  assert.equal(planContents({leadInMs: 1000, steps: []}).timing, true);
   assert.equal(planContents({cursorColor: '#f00', steps: []}).effects, true);
   assert.equal(planContents({steps: [{action: 'highlight', target: {text: 'x'}}]}).effects, true);
   assert.equal(planContents({steps: [{action: 'click', target: {text: 'x'}, pauseAfter: 2000}]}).effects, true);
@@ -388,36 +390,47 @@ test('taking the captions out of the plan and choosing Add Captions takes them o
   await none.commands.addCaptions({kind: 'demo', planPath});
   assert.equal(none.tasks.length, 0);
   assert.match(none.messages[0].message, /no captions yet/);
+  // The same from the Settings panel, even with a caption size set: there's nothing for it to change...
+  fs.writeFileSync(planPath, JSON.stringify({url: 'https://example.com/', captionSize: 45, steps: [{action: 'click', target: {text: 'Go'}}]}));
+  const panel = fixture({});
+  await panel.commands.addCaptions({planPath, fromSettings: true});
+  assert.equal(panel.tasks.length, 0);
+  assert.match(panel.messages[0].message, /no captions yet/);
+  // ...but a new start or end is something to add.
+  fs.writeFileSync(planPath, JSON.stringify({url: 'https://example.com/', leadInMs: 1000, steps: [{action: 'click', target: {text: 'Go'}}]}));
+  const timed = fixture({});
+  await timed.commands.addCaptions({planPath, fromSettings: true});
+  assert.equal(timed.tasks.length, 1);
 });
 
 test('a demo can be named: the sidebar shows the name, and its video is named after it', async () => {
   const {renameDemo, slug, copilotRequest} = require('../extension.cjs');
-  assert.equal(slug('  529 Search — Café!  '), '529-search-cafe');
+  assert.equal(slug('  Product Tour — Café!  '), 'product-tour-cafe');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stand-in-rename-'));
-  const name = 'fidelity.com-2026-11-29-09-41', folder = path.join(dir, 'stand-in', name);
+  const name = 'example.net-2026-11-29-09-41', folder = path.join(dir, 'stand-in', name);
   fs.mkdirSync(folder, {recursive: true});
   const planPath = path.join(folder, `${name}-plan.json`);
-  fs.writeFileSync(planPath, JSON.stringify({$schema: 'x', url: 'https://www.fidelity.com/', steps: []}));
+  fs.writeFileSync(planPath, JSON.stringify({$schema: 'x', url: 'https://www.example.net/', steps: []}));
   fs.writeFileSync(path.join(folder, `${name}.mp4`), 'video');
   const inputs = [], refreshed = [], revealed = [];
   const commands = createCommands({
     workspace: {workspaceFolders: [], textDocuments: []},
-    window: {showInputBox: async options => { inputs.push(options); return '529 Search'; }},
+    window: {showInputBox: async options => { inputs.push(options); return 'Product Tour'; }},
     Uri: {file: value => ({fsPath: value})},
   }, '/ext', {videosFolder: () => dir, refresh: () => refreshed.push(1), reveal: async file => revealed.push(file)});
   await commands.rename({kind: 'demo', planPath, demo: {folder}});
-  assert.equal(inputs[0].title, 'Name the fidelity.com demo from Nov 29 9:41');
+  assert.equal(inputs[0].title, 'Name the example.net demo from Nov 29 9:41');
   assert.equal(inputs[0].validateInput('!!!'), 'Use letters or numbers in the name.');
   assert.equal(inputs[0].validateInput(''), null);
   const plan = JSON.parse(fs.readFileSync(planPath, 'utf8'));
   assert.deepEqual(Object.keys(plan), ['$schema', 'title', 'url', 'steps']);
-  assert.equal(plan.title, '529 Search');
-  const video = path.join(folder, 'fidelity.com-529-search.mp4');
+  assert.equal(plan.title, 'Product Tour');
+  const video = path.join(folder, 'example.net-product-tour.mp4');
   assert.equal(fs.readFileSync(video, 'utf8'), 'video');
-  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(folder, '.video.json'), 'utf8')), {file: 'fidelity.com-529-search.mp4'});
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(folder, '.video.json'), 'utf8')), {file: 'example.net-product-tour.mp4'});
   assert.deepEqual(revealed, [video]);
   // Copilot is told the name too.
-  assert.match(copilotRequest(planPath, 'change'), /^\/stand-in Change my "529 Search" demo \(fidelity\.com, Nov 29 9:41\)/);
+  assert.match(copilotRequest(planPath, 'change'), /^\/stand-in Change my "Product Tour" demo \(example\.net, Nov 29 9:41\)/);
   // An empty name takes it off.
   assert.equal(renameDemo(planPath, ''), path.join(folder, `${name}.mp4`));
   assert.equal(JSON.parse(fs.readFileSync(planPath, 'utf8')).title, undefined);
@@ -425,4 +438,81 @@ test('a demo can be named: the sidebar shows the name, and its video is named af
   // The menu offers it on demos with a plan.
   const pkg = require('../package.json');
   assert.ok(pkg.contributes.menus['view/item/context'].some(m => m.command === 'standIn.rename' && /demo planned/.test(m.when)));
+});
+
+test('Settings opens the panel for the demo it was chosen on, or for the next demo', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stand-in-settings-cmd-'));
+  const name = 'example.net-2026-11-29-09-41', folder = path.join(dir, 'stand-in', name);
+  fs.mkdirSync(folder, {recursive: true});
+  const planPath = path.join(folder, `${name}-plan.json`);
+  fs.writeFileSync(planPath, JSON.stringify({url: 'https://www.example.net/', steps: []}));
+  const opened = [];
+  const commands = createCommands({workspace: {workspaceFolders: []}, window: {}, Uri: {file: value => ({fsPath: value})}}, '/ext',
+    {videosFolder: () => dir, settingsPanel: () => ({open: target => opened.push(target)})});
+  await commands.settings({kind: 'demo', planPath});
+  assert.deepEqual(opened[0], {kind: 'demo', plan: planPath, label: 'example.net Demo, Nov 29 9:41'});
+  fs.writeFileSync(planPath, JSON.stringify({title: 'product tour', url: 'https://www.example.net/', steps: []}));
+  await commands.settings({kind: 'plan', path: planPath});
+  assert.equal(opened[1].label, '"product tour" Demo');
+  // From the top of the sidebar: the next demo, in the stand-in folder recordings go to.
+  await commands.settings();
+  assert.deepEqual(opened[2], {kind: 'next', home: path.join(dir, 'stand-in')});
+});
+
+test('without Copilot, Stand-in offers only what works: Settings, and adding a caption by hand', async () => {
+  const {copilotInstalled, addExampleCaption} = require('../extension.cjs');
+  assert.equal(copilotInstalled({extensions: {getExtension: id => id === 'GitHub.copilot-chat' ? {} : undefined}}), true);
+  assert.equal(copilotInstalled({extensions: {getExtension: () => undefined}}), false);
+  // The sidebar's Copilot button and welcome hint only show with Copilot.
+  const pkg = require('../package.json');
+  assert.ok(pkg.contributes.menus['view/item/context'].filter(m => m.command === 'standIn.askCopilot').every(m => /standIn\.copilot/.test(m.when)));
+  const welcome = pkg.contributes.viewsWelcome;
+  assert.match(welcome.find(w => w.when === 'standIn.copilot').contents, /Copilot Chat/);
+  assert.doesNotMatch(welcome.find(w => w.when === '!standIn.copilot').contents, /Copilot/);
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stand-in-no-copilot-'));
+  const name = 'example.com-2025-12-08-10-00', folder = path.join(dir, 'stand-in', name);
+  fs.mkdirSync(folder, {recursive: true});
+  const planPath = path.join(folder, `${name}-plan.json`);
+  const text = JSON.stringify({url: 'https://example.com/', steps: [{action: 'click', target: {text: 'Go'}}]}, null, 2);
+  fs.writeFileSync(planPath, text);
+  // An editor for the plan, as VS Code would open it.
+  let content = text, selection = null;
+  const positionAt = offset => ({offset});
+  const editor = {
+    document: {getText: () => content, positionAt},
+    edit: async change => { change({insert: (at, more) => { content = content.slice(0, at.offset) + more + content.slice(at.offset); }}); return true; },
+    set selection(value) { selection = value; }, get selection() { return selection; },
+  };
+  const messages = [], opened = [];
+  const fake = {
+    workspace: {workspaceFolders: [], textDocuments: []},
+    window: {
+      showInformationMessage: async (message, ...items) => { messages.push({message, items}); return items[0]; },
+      showTextDocument: async () => editor,
+    },
+    commands: {executeCommand: async () => {}},
+    Uri: {file: value => ({fsPath: value})},
+    Selection: class { constructor(a, b) { this.start = a.offset; this.end = b.offset; } },
+  };
+  const commands = createCommands(fake, '/ext', {videosFolder: () => dir, copilot: () => false,
+    settingsPanel: () => ({open: target => opened.push(target)})});
+  await commands.addCaptions({planPath});
+  assert.equal(messages[0].message, 'This demo has no captions yet. Add caption steps to its plan, save it, then choose Add Captions again.');
+  assert.deepEqual(messages[0].items, ['Add a Caption']);
+  // "Add a Caption": the plan opens with an example caption first, its text selected to type over.
+  const steps = JSON.parse(content).steps;
+  assert.deepEqual(steps[0], {action: 'caption', text: 'Say what this step shows'});
+  assert.equal(steps.length, 2);
+  assert.equal(content.slice(selection.start, selection.end), 'Say what this step shows');
+  assert.match(content, /\n {4}\{"action": "caption", "text": "Say what this step shows"\},\n {4}\{/);
+  assert.equal(fs.readFileSync(planPath, 'utf8'), text, 'nothing saved until you save');
+  // No effects yet: Settings is offered instead of Copilot.
+  await commands.reRecord({planPath});
+  assert.deepEqual(messages[1].items, ['Open Settings', 'Edit Plan', 'Re-record Anyway']);
+  assert.deepEqual(opened, [{kind: 'demo', plan: planPath, label: 'example.com Demo, Dec 8, 2025 10:00'}]);
+  // A plan written on one line still gets its example caption.
+  content = '{"url": "https://example.com/", "steps": [{"action": "click", "target": {"text": "Go"}}]}';
+  await addExampleCaption(fake, planPath);
+  assert.deepEqual(JSON.parse(content).steps[0], {action: 'caption', text: 'Say what this step shows'});
 });

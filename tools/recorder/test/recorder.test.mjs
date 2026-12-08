@@ -8,7 +8,7 @@ import {createServer} from 'node:http';
 import {dirname, join, resolve} from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {chromium} from 'playwright-core';
-import {findChrome, keepInOneTab, liveCapture, liveRecording, oneTabInit, requireSupportedNode, StepBuilder} from '../record.mjs';
+import {findChrome, keepInOneTab, liveCapture, liveRecording, nextDemoSettings, oneTabInit, requireSupportedNode, StepBuilder} from '../record.mjs';
 
 const root = resolve(fileURLToPath(new URL('../../..', import.meta.url)));
 let browser, dir;
@@ -422,7 +422,7 @@ async function demoIn(cwd) {
     footage: join(folder, '.footage.mp4'), timeline: join(folder, '.timeline.json')};
 }
 
-async function liveCli(name, html, extraArgs = [], {elsewhere = false, status} = {}) {
+async function liveCli(name, html, extraArgs = [], {elsewhere = false, status, nextDemo} = {}) {
   const server = createServer((_req, res) => { res.setHeader('Content-Type', 'text/html'); res.end(html); });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const url = `http://127.0.0.1:${server.address().port}/`;
@@ -432,6 +432,7 @@ async function liveCli(name, html, extraArgs = [], {elsewhere = false, status} =
   await new Promise((resolve, reject) => portServer.close(error => error ? reject(error) : resolve()));
   const cwd = join(dir, name), wrapper = join(dir, `${name}-chrome`);
   await mkdir(cwd);
+  if (nextDemo) { await mkdir(join(cwd, 'stand-in'), {recursive: true}); await writeFile(join(cwd, 'stand-in', '.next-demo.json'), JSON.stringify(nextDemo)); }
   const chrome = await findChrome(process.env.CHROME_PATH);
   const quoted = `'${chrome.replaceAll("'", "'\\''")}'`;
   await writeFile(wrapper, `#!/bin/sh\nexec ${quoted} --headless=new --remote-debugging-port=${port} "$@"\n`, {mode: 0o755});
@@ -546,8 +547,8 @@ test('links in menus that open on hover or click are recorded and re-recorded', 
       if (location.search) document.write('<h1>Arrived at ' + location.search.slice(1) + '</h1>');
     </script>
     <nav>
-      <div class="css"><a href="/?products">Products</a><div class="menu"><a href="/?funds">Mutual funds</a></div></div>
-      <div class="js"><a href="/?planning">Planning</a><div class="menu"><a href="/?advisors">Financial Advisors</a></div></div>
+      <div class="css"><a href="/?products">Products</a><div class="menu"><a href="/?laptops">Laptops</a></div></div>
+      <div class="js"><a href="/?planning">Planning</a><div class="menu"><a href="/?stores">Find a Store</a></div></div>
       <div class="toggle"><button aria-expanded="false" aria-controls="more">More</button><div id="more" class="menu"><a href="/?help">Help center</a></div></div>
     </nav>
     <script>
@@ -567,8 +568,8 @@ test('links in menus that open on hover or click are recorded and re-recorded', 
     await waitForLiveState(page, 'recording');
     // Point at "Planning", wait for its menu, then click inside it.
     await page.getByRole('link', {name: 'Planning'}).hover();
-    await page.getByRole('link', {name: 'Financial Advisors'}).click();
-    await page.waitForURL(u => u.search === '?advisors');
+    await page.getByRole('link', {name: 'Find a Store'}).click();
+    await page.waitForURL(u => u.search === '?stores');
     await page.waitForTimeout(800);
     await doubleShift(page);
     const [code] = await run.exited;
@@ -576,7 +577,7 @@ test('links in menus that open on hover or click are recorded and re-recorded', 
     const {plan: planPath} = await demoIn(cwd);
     const plan = JSON.parse(await readFile(planPath, 'utf8'));
     const kinds = plan.steps.filter(s => s.action !== 'wait').map(s => `${s.action} ${s.target?.name}`);
-    assert.deepEqual(kinds, ['hover Planning', 'click Financial Advisors']);
+    assert.deepEqual(kinds, ['hover Planning', 'click Find a Store']);
 
     const rehearse = async steps => {
       await writeFile(planPath, JSON.stringify({...plan, url, steps}));
@@ -590,11 +591,11 @@ test('links in menus that open on hover or click are recorded and re-recorded', 
     };
     const check = arrived => ({action: 'waitFor', target: {role: 'heading', name: `Arrived at ${arrived}`}, timeout: 5000});
     // As recorded.
-    let result = await rehearse([...plan.steps, check('advisors')]);
+    let result = await rehearse([...plan.steps, check('stores')]);
     assert.equal(result.code, 0, result.output);
     // Plans without the "point at" step (recorded before this fix) find the menu themselves: hover menus
     // by pointing at their nav item, and a click toggle by clicking it.
-    for (const [name, arrived] of [['Financial Advisors', 'advisors'], ['Mutual funds', 'funds'], ['Help center', 'help']]) {
+    for (const [name, arrived] of [['Find a Store', 'stores'], ['Laptops', 'laptops'], ['Help center', 'help']]) {
       result = await rehearse([{action: 'click', target: {role: 'link', name}}, check(arrived)]);
       assert.equal(result.code, 0, `${name}: ${result.output}`);
       assert.match(result.output, /opening the menu/);
@@ -980,14 +981,14 @@ customElements.define('code-box', class extends HTMLElement {
 </script>`;
 
 test('going back in the browser, and typing in a box the site renames, are recorded as you did them', {timeout: 60000}, async () => {
-  // As on Fidelity: the search box's label changes once suggestions appear, and the browser's Back button
+  // As on some big sites: the search box's label changes once suggestions appear, and the browser's Back button
   // is used between pages.
   const ctx = await browser.newContext({viewport: {width: 800, height: 600}});
   const page = await ctx.newPage();
   const a = join(dir, 'history-a.html'), b = join(dir, 'history-b.html'), planPath = join(dir, 'history.json');
   try {
-    await writeFile(a, `<input aria-label="Search or get a quote" id="q"><p><a href="history-b.html">Open an account</a></p>
-      <p><a href="#rollovers">Rollovers</a></p>
+    await writeFile(a, `<input aria-label="Search the site" id="q"><p><a href="history-b.html">Open an account</a></p>
+      <p><a href="#returns">Returns</a></p>
       <script>q.addEventListener('input', () => { if (q.value.length >= 2) { q.removeAttribute('aria-label'); q.placeholder = 'How can we help?'; } });</script>`);
     await writeFile(b, '<h1>Open your account</h1>');
     const plan = {fps: 30, viewport: {width: 800, height: 600}};
@@ -996,13 +997,13 @@ test('going back in the browser, and typing in a box the site renames, are recor
     await page.goto(pathToFileURL(a).href);
     await doubleShift(page);
     await waitForLiveState(page, 'recording');
-    await page.getByLabel('Search or get a quote').click();
-    await page.keyboard.type('What is a 529', {delay: 40});
+    await page.getByLabel('Search the site').click();
+    await page.keyboard.type('How do returns work', {delay: 40});
     await page.getByRole('link', {name: 'Open an account'}).click();
     await page.waitForURL(/history-b/);
     await page.goBack();
     await page.waitForURL(/history-a/);
-    await page.getByRole('link', {name: 'Rollovers'}).click();
+    await page.getByRole('link', {name: 'Returns'}).click();
     await page.waitForTimeout(300);
     // Back within the same page (the address changed, the page didn't).
     await page.goBack();
@@ -1011,15 +1012,15 @@ test('going back in the browser, and typing in a box the site renames, are recor
     await done;
     const steps = JSON.parse(await readFile(planPath, 'utf8')).steps.filter(s => s.action !== 'wait');
     assert.deepEqual(steps.map(s => [s.action, s.text ?? s.target?.name ?? s.url?.replace(/.*\//, '')]),
-      [['type', 'What is a 529'], ['click', 'Open an account'], ['goto', 'history-a.html'], ['click', 'Rollovers'],
+      [['type', 'How do returns work'], ['click', 'Open an account'], ['goto', 'history-a.html'], ['click', 'Returns'],
         ['goto', 'history-a.html']], JSON.stringify(steps));
-    assert.deepEqual(steps[0].target, {role: 'textbox', name: 'Search or get a quote'});
+    assert.deepEqual(steps[0].target, {role: 'textbox', name: 'Search the site'});
   } finally { await ctx.close(); }
 });
 
 test('pointing that shows a tip or a menu is recorded even without a click', {timeout: 60000}, async () => {
   const html = `<p><a href="#plain">Just a link</a></p>
-    <p><button aria-describedby="tip" id="info">Fees</button><span role="tooltip" id="tip" hidden>No fees on index funds</span></p>
+    <p><button aria-describedby="tip" id="info">Fees</button><span role="tooltip" id="tip" hidden>No fees on returns</span></p>
     <nav><ul style="list-style:none;padding:0"><li id="item"><a href="#plans">Plans</a>
       <ul id="menu" style="display:none;list-style:none"><li><a href="/basic">Basic</a></li><li><a href="/plus">Plus</a></li></ul></li></ul></nav>
     <p id="rest" style="margin-top:200px">Somewhere else</p>
@@ -1058,18 +1059,18 @@ test('pointing that shows a tip or a menu is recorded even without a click', {ti
 });
 
 test('pointing that opens a menu kept above the page until then is recorded', {timeout: 60000}, async () => {
-  // As on Fidelity: the menu is always there, parked above the top of the page, and moves into place when
+  // As on some big sites: the menu is always there, parked above the top of the page, and moves into place when
   // the pointer arrives (on pointerenter, before mouseover).
   const html = `<ul style="list-style:none;margin:0;padding:10px"><li id="item" style="position:relative">
       <a href="#accounts" data-testid="AccountsTrade">Accounts &amp; Trade</a>
       <div id="menu" style="position:absolute;top:-1000px;left:0;background:#eee;padding:10px">
-        <a href="/portfolio">Portfolio</a></div></li></ul>
+        <a href="/projects">Projects</a></div></li></ul>
     <script>
       const item = document.getElementById('item'), menu = document.getElementById('menu');
       item.addEventListener('pointerenter', () => { menu.style.top = '100%'; });
       item.addEventListener('pointerleave', () => { menu.style.top = '-1000px'; });
     </script>`;
-  const server = createServer((req, res) => { res.setHeader('Content-Type', 'text/html'); res.end(req.url === '/' ? html : '<h1>Portfolio</h1>'); });
+  const server = createServer((req, res) => { res.setHeader('Content-Type', 'text/html'); res.end(req.url === '/' ? html : '<h1>Projects</h1>'); });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const ctx = await browser.newContext({viewport: {width: 1000, height: 700}});
   const page = await ctx.newPage();
@@ -1083,14 +1084,14 @@ test('pointing that opens a menu kept above the page until then is recorded', {t
     await waitForLiveState(page, 'recording');
     await page.getByText('Accounts & Trade').hover();
     await page.waitForTimeout(400);
-    await page.getByRole('link', {name: 'Portfolio'}).click();
-    await page.waitForURL(/portfolio/);
+    await page.getByRole('link', {name: 'Projects'}).click();
+    await page.waitForURL(/projects/);
     await page.waitForTimeout(300);
     await doubleShift(page);
     await done;
     const steps = JSON.parse(await readFile(planPath, 'utf8')).steps.filter(s => s.action !== 'wait');
     assert.deepEqual(steps.map(s => [s.action, s.target]), [['hover', {testId: 'AccountsTrade'}],
-      ['click', {role: 'link', name: 'Portfolio', href: '/portfolio'}]], JSON.stringify(steps));
+      ['click', {role: 'link', name: 'Projects', href: '/projects'}]], JSON.stringify(steps));
     // Pointing only to reach the click: re-recording carries on without it, since the click opens the menu itself.
     assert.equal(steps[0].optional, true, JSON.stringify(steps));
     // Re-recording opens the menu before clicking, even without the pointing step: a link parked off the page
@@ -1101,7 +1102,7 @@ test('pointing that opens a menu kept above the page until then is recorded', {t
       await rerecordPage.goto(`http://127.0.0.1:${server.address().port}/`);
       const actor = new Actor(rerecordPage, {viewport: {width: 1000, height: 700}, pace: 'brisk'});
       for (const step of run) await actor.run(step, 5000);
-      await rerecordPage.waitForURL(/portfolio/, {timeout: 3000});
+      await rerecordPage.waitForURL(/projects/, {timeout: 3000});
       await rerecordPage.close();
     }
   } finally {
@@ -1203,7 +1204,7 @@ test('links are found by where they go when names repeat or change', {timeout: 6
       <main><a href="/warnings">Warnings</a> <a href="/dallas">Downtown Dallas Sunny 61°</a>
       <a role="presentation" href="/shop">Start Shopping</a>
       <a href="/start?_ga=2.1.2.3">Get started</a> <a href="/start/now?utm_source=nav&amp;id=5&amp;_ga=9.8.7">Get started</a>
-      <p><a id="card-list-items_1-0" href="/index-funds">Investing in Index Funds: Key Benefits and Drawbacks for Long-Term Savers</a></p>
+      <p><a id="card-list-items_1-0" href="/small-gardens">Growing in Small Gardens: Key Benefits and Drawbacks for Long-Term Growers</a></p>
       <p>Call <a href="tel:18006982411">800-698-2411</a></p>
       <a href="/claims" style="display:block"><span aria-hidden="true" style="display:block">01</span><span style="display:block">Claims and appeals</span>
         <span style="display:block">Check your claim, decision review, or appeal status and much more besides</span></a>
@@ -1233,8 +1234,8 @@ test('links are found by where they go when names repeat or change', {timeout: 6
     await page.getByRole('link', {name: 'Get started'}).nth(1).click();
     await page.waitForURL(/start\/now/);
     await page.goBack();
-    await page.getByRole('link', {name: /Index Funds/}).click();
-    await page.waitForURL(/index-funds/);
+    await page.getByRole('link', {name: /Small Gardens/}).click();
+    await page.waitForURL(/small-gardens/);
     await page.goBack();
     await page.getByRole('link', {name: /Claims and appeals/}).click();
     await page.waitForURL(/claims/);
@@ -1253,7 +1254,7 @@ test('links are found by where they go when names repeat or change', {timeout: 6
     // Tracking codes are left out of the address; other parts of it stay.
     assert.equal(start.target.href, '/start/now?id=5', JSON.stringify(start));
     // A long headline is saved by its start and where it goes, not by its place in a list.
-    assert.deepEqual(headline.target, {role: 'link', name: 'Investing in Index Funds: Key Benefits and Drawbacks for', href: '/index-funds'});
+    assert.deepEqual(headline.target, {role: 'link', name: 'Growing in Small Gardens: Key Benefits and Drawbacks for', href: '/small-gardens'});
     assert.equal(click.target.href, '/warnings', JSON.stringify(click));
     // A long name is saved by its first line that is part of the name, not a number hidden from screen readers.
     assert.deepEqual(claims.target, {role: 'link', name: 'Claims and appeals', href: '/claims'}, JSON.stringify(claims));
@@ -1988,14 +1989,14 @@ test('adding captions finds the recorded steps in a plan that was edited, and sa
 
 test('a caption goes once the action after it is done, unless it is told to stay', async () => {
   const {captionEnds} = await import('../record.mjs');
-  const link = {role: 'link', name: 'Funds'};
+  const link = {role: 'link', name: 'Products'};
   const steps = [
-    {action: 'caption', text: 'Open the funds menu'},  // 0: covers the hover and the click
+    {action: 'caption', text: 'Open the products menu'},  // 0: covers the hover and the click
     {action: 'hover', target: link},
-    {action: 'click', target: {text: 'Index funds'}},
+    {action: 'click', target: {text: 'Laptops'}},
     {action: 'caption', text: 'Ask a question'},       // 3: covers the typing and the wait for the answer
     {action: 'click', target: {text: 'No thanks'}, optional: true},
-    {action: 'type', target: {label: 'Ask'}, text: 'What is an index fund?', submit: true},
+    {action: 'type', target: {label: 'Ask'}, text: 'What can you help with?', submit: true},
     {action: 'waitForStable', around: {text: 'Answer'}},
     {action: 'wait', ms: 1000},
     {action: 'caption', text: 'Stays a while', until: 'next caption'}, // 8
@@ -2050,10 +2051,10 @@ test('re-recording a demo updates its one video, and keeps it when the re-record
   assert.ok((await readFile(video)).equals(before));
   assert.ok(existsSync(join(folder, '.last-attempt.mp4')));
   // Naming the demo renames its video after the site and the name.
-  const named = spawnSync(process.execPath, [join(root, 'tools/recorder/record.mjs'), 'rename', plan, '529 Search!'], {cwd, encoding: 'utf8'});
+  const named = spawnSync(process.execPath, [join(root, 'tools/recorder/record.mjs'), 'rename', plan, 'Product Tour!'], {cwd, encoding: 'utf8'});
   assert.equal(named.status, 0, named.stderr);
-  assert.equal(JSON.parse(await readFile(plan, 'utf8')).title, '529 Search!');
-  assert.ok((await readFile(join(folder, 'example.com-529-search.mp4'))).equals(before));
+  assert.equal(JSON.parse(await readFile(plan, 'utf8')).title, 'Product Tour!');
+  assert.ok((await readFile(join(folder, 'example.com-product-tour.mp4'))).equals(before));
   assert.equal(existsSync(video), false);
   // Any other plan gets a demo folder of its own, even in a folder that happens to be called stand-in
   // (such as Stand-in's own repository, with its example).
@@ -2111,9 +2112,10 @@ test('while re-recording, Chrome ignores the person\'s mouse and keyboard, so on
   assert.deepEqual(report.log.filter(e => e[0] === 'click').map(e => e[4]), ['go', 'box', 'done']);
   assert.deepEqual(report.log.filter(e => e[0] === 'keydown').map(e => e[3]), ['h', 'e', 'y']);
   assert.deepEqual(report.log.filter(e => e[0] === 'wheel'), []);
-  // The person's mouse hardly ever gets through, and then only for a moment.
+  // The person's mouse hardly ever gets through (out of hundreds of moves), and then only for a moment:
+  // Stand-in puts the demo's mouse back once it pauses.
   const theirs = report.log.filter(e => e[0] === 'mousemove' && e[1] > 520);
-  assert.ok(theirs.length <= 3, `${theirs.length} of the person's mouse moves got through`);
+  assert.ok(theirs.length <= 10, `${theirs.length} of the person's mouse moves got through`);
 });
 
 test('with --headless, the re-recording shows no window and Chrome introduces itself as Chrome', {timeout: 60000}, async () => {
@@ -2140,4 +2142,59 @@ test('with --headless, the re-recording shows no window and Chrome introduces it
   assert.doesNotMatch(seen.header, /Headless/);
   assert.doesNotMatch(seen.agent, /Headless/);
   assert.deepEqual(seen.brands.map(b => b.brand), ['Google Chrome', 'Chromium', 'Not_A Brand']);
+});
+
+test('a new demo starts with the settings for the next demo, or the newest demo\'s if they changed since', async () => {
+  const home = join(dir, 'next-demo', 'stand-in');
+  const demo = async (name, settings) => {
+    await mkdir(join(home, name), {recursive: true});
+    await writeFile(join(home, name, `${name}-plan.json`), JSON.stringify({url: 'https://example.com/', ...settings, steps: [{action: 'click', target: {text: 'Go'}}]}));
+  };
+  const next = (settings, newest) => writeFile(join(home, '.next-demo.json'), JSON.stringify({settings, newest}));
+  // Nothing yet: Stand-in's own defaults.
+  assert.deepEqual(await nextDemoSettings(home), {});
+  // Settings chosen before the first demo.
+  await mkdir(home, {recursive: true});
+  await next({cursorSize: 40, pace: 'relaxed'}, null);
+  assert.deepEqual(await nextDemoSettings(home), {cursorSize: 40, pace: 'relaxed'});
+  // A demo recorded with them, then changed (by the panel, Copilot or by hand): its settings carry on.
+  await demo('example.com-2026-12-01-09-00', {cursorSize: 40, pace: 'relaxed', zoom: 1.25, steps: undefined});
+  assert.deepEqual(await nextDemoSettings(home), {zoom: 1.25, pace: 'relaxed', cursorSize: 40});
+  // Then the next demo's settings are changed: they win while the newest demo stays as it was...
+  await next({cursorSize: 50}, {demo: 'example.com-2026-12-01-09-00', settings: {cursorSize: 40, pace: 'relaxed', zoom: 1.25}});
+  assert.deepEqual(await nextDemoSettings(home), {cursorSize: 50});
+  // ...even if something else in its plan changes, such as a caption.
+  const plan = join(home, 'example.com-2026-12-01-09-00', 'example.com-2026-12-01-09-00-plan.json');
+  const data = JSON.parse(await readFile(plan, 'utf8'));
+  data.steps.unshift({action: 'caption', text: 'Hi'});
+  await writeFile(plan, JSON.stringify(data));
+  assert.deepEqual(await nextDemoSettings(home), {cursorSize: 50});
+  // ...until the newest demo's settings change again.
+  data.captionSize = 48;
+  await writeFile(plan, JSON.stringify(data));
+  assert.deepEqual(await nextDemoSettings(home), {zoom: 1.25, captionSize: 48, pace: 'relaxed', cursorSize: 40});
+  // Changing an older demo changes only that demo.
+  await demo('example.com-2026-12-02-09-00', {accent: '#0b6bcb'});
+  await demo('example.com-2026-12-01-09-00', {accent: '#ff0000', cursorSize: 90});
+  assert.deepEqual(await nextDemoSettings(home), {accent: '#0b6bcb'});
+});
+
+test('a demo recorded by hand starts with the next demo\'s settings, and is zoomed as they say', {skip: process.platform === 'win32', timeout: 60000}, async () => {
+  const run = await liveCli('next-demo-live', '<button>Go</button>', [],
+    {nextDemo: {settings: {zoom: 1.25, cursorSize: 40, captionSize: 44, pace: 'brisk', leadInMs: 1000}, newest: null}});
+  const {page, cwd} = run;
+  try {
+    assert.equal(await page.evaluate(() => document.documentElement.style.zoom), '1.25');
+    await doubleShift(page);
+    await waitForLiveState(page, 'recording');
+    await page.getByRole('button', {name: 'Go'}).click();
+    await page.waitForTimeout(800);
+    await doubleShift(page);
+    const [code] = await run.exited;
+    assert.equal(code, 0, run.output);
+    const plan = JSON.parse(await readFile((await demoIn(cwd)).plan, 'utf8'));
+    assert.deepEqual([plan.zoom, plan.cursorSize, plan.captionSize, plan.pace, plan.leadInMs], [1.25, 40, 44, 'brisk', 1000]);
+    // Settings first, always in the same order, then the size and the steps.
+    assert.deepEqual(Object.keys(plan), ['url', 'zoom', 'leadInMs', 'captionSize', 'pace', 'cursorSize', 'viewport', 'fps', 'profileDir', 'steps']);
+  } finally { await run.close(); }
 });

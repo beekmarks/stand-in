@@ -85,10 +85,23 @@ can type another address in the same tab while recording. To join videos you alr
 video editor. On a Mac, open the first in QuickTime Player, choose **Edit > Add Clip to End**, pick the
 second, and save. Stand-in's videos are standard MP4s, so they join without converting.
 
+## How do I make every demo look the same?
+
+Choose **Settings** at the top of the Stand-in sidebar and set them up before you record: the video
+size, zoom, caption size, cursor and so on. Each new demo then starts with the settings of the one before,
+so once a demo looks right, the next one starts the same way. To change one demo without changing the
+next, choose **Settings** beside an older demo, or set the next demo's settings again afterwards.
+
+## I changed the cursor in Settings but my recording doesn't show it
+
+When you record by hand, you move the mouse yourself, so the cursor, click ring, pace and pauses only
+show when Chrome does the demo again. Choose **Re-record with Effects** (it's highlighted in the panel
+when your changes need it).
+
 ## How do I give a demo a name?
 
 Right-click it in the Stand-in sidebar and choose **Rename Demo**. The sidebar shows the name, with
-the site and time beside it, and the video is renamed to match, such as `fidelity.com-529-search.mp4`.
+the site and time beside it, and the video is renamed to match, such as `example.net-product-tour.mp4`.
 Ask Copilot to rename it, or run `stand-in rename <plan> "<name>"`.
 
 ## My video is shorter than my recording

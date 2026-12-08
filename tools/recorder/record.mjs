@@ -888,7 +888,12 @@ async function ignoreThePerson(page) {
   // that spot as where the mouse is (hovering there, and faking moves there when the page scrolls). So
   // once the automation pauses, the page is asked where the mouse last was, and if it wasn't where the
   // automation left it, it's put back (a few times at most: each try could let one in too).
-  await page.addInitScript(() => addEventListener('mousemove', e => { window.__standInMouse = [e.clientX, e.clientY]; }, true));
+  await page.addInitScript(() => {
+    addEventListener('mousemove', e => { window.__standInMouse = [e.clientX, e.clientY]; }, true);
+    // The automation scrolls the page itself, never with the wheel, so a wheel turn can only be the
+    // person's: it mustn't scroll the page.
+    addEventListener('wheel', e => { e.preventDefault(); e.stopImmediatePropagation(); }, {capture: true, passive: false});
+  });
   let pause = null;
   const putBack = () => {
     clearTimeout(pause);
@@ -1773,11 +1778,11 @@ function freeName(base, ...files) {
 
 // Everything Stand-in makes goes in one folder, stand-in/, with a folder for each demo named after the
 // site and when it was recorded, holding its plan and its one video (see "One video per demo" below):
-//   stand-in/fidelity.com-2026-11-28-14-11/fidelity.com-2026-11-28-14-11-plan.json      (the one to edit)
-//   stand-in/fidelity.com-2026-11-28-14-11/fidelity.com-2026-11-28-14-11.mp4
+//   stand-in/example.net-2026-11-28-14-11/example.net-2026-11-28-14-11-plan.json      (the one to edit)
+//   stand-in/example.net-2026-11-28-14-11/example.net-2026-11-28-14-11.mp4
 //   stand-in/.sessions/                  signed-in browser profiles
 const HOME = 'stand-in';
-// The demo's name, from its plan: fidelity.com-2026-11-28-14-11.
+// The demo's name, from its plan: example.net-2026-11-28-14-11.
 const demoName = file => basename(file).replace(/-plan\.json$/i, '').replace(/\.json$/i, '');
 // stand-in/<demo>/<demo>-plan.json: the folder and the file both have the demo's name (other folders
 // can be called stand-in too, such as Stand-in's own repository). A plan anywhere else (a sample, or one
@@ -1796,8 +1801,40 @@ const inHome = planPath => /-plan\.json$/i.test(planPath) && basename(dirname(pl
 //   .last-attempt.mp4  what a re-recording that failed (or was stopped) got through, to see what went wrong
 // Adding captions or re-recording updates the one video, and only once the new version has worked.
 // ------------------------------------------------------------------------------------------
+// ------------------------------------------------------------------------------------------
+// Settings for the whole demo, as the Settings panel shows them. A new demo starts with the settings
+// for the next demo: stand-in/.next-demo.json, or the newest demo's own settings if they were changed
+// after that file was saved (by the panel, Copilot or by hand). Changing an older demo changes only it.
+// .next-demo.json: {"settings": {...}, "newest": {"demo": "<newest demo then>", "settings": {...}}}.
+// The extension's Settings panel (extension.cjs) reads it the same way.
+// ------------------------------------------------------------------------------------------
+const DEMO_SETTINGS = ['viewport', 'zoom', 'leadInMs', 'tailMs', 'captionSize', 'pace', 'pauseAfter',
+  'cursor', 'cursorColor', 'cursorSize', 'clickEffect', 'accent'];
+const NEXT_DEMO = '.next-demo.json';
+const settingsOf = plan => Object.fromEntries(DEMO_SETTINGS.filter(k => plan?.[k] !== undefined).map(k => [k, plan[k]]));
+const sameSettings = (a, b) => JSON.stringify(settingsOf(a), DEMO_SETTINGS.concat('width', 'height')) ===
+  JSON.stringify(settingsOf(b), DEMO_SETTINGS.concat('width', 'height'));
+// The newest demo in a stand-in/ folder: the one recorded last (its name ends with when).
+function newestDemo(home) {
+  let names = [];
+  try { names = readdirSync(home, {withFileTypes: true}).filter(e => e.isDirectory() && !e.name.startsWith('.')).map(e => e.name); } catch {}
+  const when = name => /-(\d{4}-\d\d-\d\d-\d\d-\d\d)(?:-(\d+))?$/.exec(name);
+  const dated = names.filter(n => when(n) && existsSync(join(home, n, `${n}-plan.json`)))
+    .sort((a, b) => { const x = when(a), y = when(b); return x[1].localeCompare(y[1]) || (+(x[2] ?? 1)) - (+(y[2] ?? 1)); });
+  return dated.at(-1) ?? null;
+}
+async function nextDemoSettings(home = HOME) {
+  const readJson = async file => { try { return JSON.parse(await readFile(file, 'utf8')); } catch { return null; } };
+  const next = await readJson(join(home, NEXT_DEMO));
+  const newest = newestDemo(home);
+  const current = newest ? settingsOf(await readJson(join(home, newest, `${newest}-plan.json`))) : null;
+  if (!current) return settingsOf(next?.settings);
+  if (!next || next.newest?.demo !== newest || !sameSettings(current, next.newest?.settings)) return current;
+  return settingsOf(next.settings);
+}
+
 const FOOTAGE = '.footage.mp4', TIMELINE = '.timeline.json', VIDEO_STATE = '.video.json', ATTEMPT = '.last-attempt.mp4';
-// The part of a demo's name before the date: fidelity.com.
+// The part of a demo's name before the date: example.net.
 const siteOf = name => /^(.+?)-\d{4}-\d\d-\d\d-\d\d-\d\d/.exec(name)?.[1] ?? name;
 const slug = text => String(text ?? '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
   .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60).replace(/-+$/, '');
@@ -1811,11 +1848,13 @@ const cloneFile = (from, to) => copyFile(from, to, fsConstants.COPYFILE_FICLONE)
 // Makes the demo's one video from its footage: with the plan's captions (and pauses) drawn on, or as it
 // is. Written beside it first, so the video is only replaced once the new one is ready; the video under
 // the demo's old name (if it was renamed in the plan meanwhile) is replaced too.
-async function updateVideo({chromium, chromePath, planPath, plan, title, captions, retime}) {
+// `captions`: the plan has captions. `draw`: draw onto the footage (captions, or the plan's own lead-in
+// and tail for a recording made by hand); otherwise the video is the footage as it is.
+async function updateVideo({chromium, chromePath, planPath, plan, title, captions, draw = captions, retime}) {
   const folder = dirname(planPath);
   const footage = join(folder, FOOTAGE), video = videoFile(planPath, title);
   let result = null;
-  if (captions) {
+  if (draw) {
     const timeline = JSON.parse(await readFile(join(folder, TIMELINE), 'utf8'));
     const recorded = readTimeline(timeline);
     if (recorded.edited) log(`Warning: ${shown(join(folder, TIMELINE))} was changed, and Stand-in ignores what was added to it. Put captions and pauses in the plan: ${shown(planPath)}.`);
@@ -1830,7 +1869,7 @@ async function updateVideo({chromium, chromePath, planPath, plan, title, caption
   // The video as it was named before the demo was renamed.
   const before = await readVideoState(folder);
   if (before.file && before.file !== basename(video)) await rm(join(folder, basename(before.file)), {force: true});
-  await writeVideoState(folder, {file: basename(video), captions: !!captions});
+  await writeVideoState(folder, {file: basename(video), captions: !!(captions && draw)});
   return {video, result};
 }
 async function readVideoState(folder) {
@@ -1839,6 +1878,9 @@ async function readVideoState(folder) {
 }
 const writeVideoState = (folder, state) => writeFile(join(folder, VIDEO_STATE), JSON.stringify(state) + '\n');
 const hasCaptions = plan => plan.steps.some(step => step.action === 'caption' && step.text);
+// A recording made by hand is held at the start and end only if the plan says for how long (a re-recording
+// already did it).
+const setsTiming = raw => raw?.leadInMs !== undefined || raw?.tailMs !== undefined;
 
 
 // ------------------------------------------------------------------------------------------
@@ -2600,7 +2642,7 @@ function terminalControl({page, toggle, interrupt}) {
   return {close() { rl?.close(); interruption.handler = null; }};
 }
 
-async function liveCapture({ctx, page, plan, planPath, profileDir}) {
+async function liveCapture({ctx, page, plan, planPath, profileDir, settings = {}}) {
   const builder = new StepBuilder();
   let armed = false, startUrl, videoStart, error, queue = Promise.resolve();
   await ctx.exposeBinding('__demoCaptureEvent', ({page: source, frame}, event) => {
@@ -2627,7 +2669,9 @@ async function liveCapture({ctx, page, plan, planPath, profileDir}) {
       await Promise.race([queue, sleep(5000).then(() => { late = true; })]);
       if (late) error ??= new Error('the tab stopped answering');
       const steps = builder.finish(Date.now());
-      const raw = {url: startUrl, viewport: plan.viewport, fps: plan.fps,
+      // The demo's settings, as it started with them (its size may have shrunk to fit the screen).
+      const {viewport: _, ...rest} = settings;
+      const raw = {url: startUrl, ...rest, viewport: plan.viewport, fps: plan.fps,
         profileDir: relative(dirname(planPath), profileDir).split('\\').join('/'), steps};
       await mkdir(dirname(planPath), {recursive: true});
       const text = JSON.stringify(raw, null, 2) + '\n';
@@ -3124,15 +3168,17 @@ async function captionsInPlace(planPath, raw, plan, options) {
     throw new UserError(`There is no recording to add captions to for ${shown(planPath)}. Re-record it with effects instead;` +
       ' its captions are included.');
   const timeline = readTimeline(JSON.parse(await readFile(join(folder, TIMELINE), 'utf8')));
-  const captions = hasCaptions(plan);
+  const captions = hasCaptions(plan), draw = captions || (timeline.source !== 're-recording' && setsTiming(raw));
   const shownVideo = videoFile(planPath, raw.title);
   markMaking(shownVideo);
   try {
     const {chromium} = await loadDeps();
     const chromePath = await findChrome(options.chrome ?? plan.chrome);
-    log(captions ? `Adding captions to ${shown(shownVideo)} from ${shown(planPath)}` : `The plan has no captions; taking them off ${shown(shownVideo)}.`);
+    log(captions ? `Adding captions to ${shown(shownVideo)} from ${shown(planPath)}`
+      : draw ? `Updating the start and end of ${shown(shownVideo)} from ${shown(planPath)}`
+      : `The plan has no captions; taking them off ${shown(shownVideo)}.`);
     status('captions', {percent: 0});
-    const {video, result} = await updateVideo({chromium, chromePath, planPath, plan, title: raw.title, captions,
+    const {video, result} = await updateVideo({chromium, chromePath, planPath, plan, title: raw.title, captions, draw,
       retime: timeline.source !== 're-recording'});
     if (result) {
       if (!result.work.matched && plan.steps.length)
@@ -3149,7 +3195,7 @@ async function captionsInPlace(planPath, raw, plan, options) {
   } finally { doneMaking(shownVideo); }
 }
 
-// stand-in rename <plan> "<name>": names the demo, and its video after it (fidelity.com-529-search.mp4).
+// stand-in rename <plan> "<name>": names the demo, and its video after it (example.net-product-tour.mp4).
 async function renameMain(planArg, title) {
   const planPath = resolve(planArg);
   let text;
@@ -3195,12 +3241,15 @@ async function finishSingle({chromium, chromePath, saved, convert}) {
     await saveTimeline(saved.plan, footage, timeline, cuts, rerecorded ? 're-recording' : 'recording')
       .catch(error => log(`Couldn't save the timeline for adding captions: ${error.message}`));
   await rm(join(folder, ATTEMPT), {force: true}).catch(() => {});
-  const plan = existsSync(saved.plan) ? normalisePlan({url: 'about:blank', ...JSON.parse(await readFile(saved.plan, 'utf8'))}) : null;
+  const raw = existsSync(saved.plan) ? JSON.parse(await readFile(saved.plan, 'utf8')) : null;
+  const plan = raw ? normalisePlan({url: 'about:blank', ...raw}) : null;
   const captions = !!plan && hasCaptions(plan) && existsSync(join(folder, TIMELINE));
-  if (captions) status('captions', {percent: 0});
+  // A demo set up with its own lead-in or tail (in the Settings panel, say) gets them straight away.
+  const draw = captions || (!!plan && !rerecorded && setsTiming(raw) && existsSync(join(folder, TIMELINE)));
+  if (draw) status('captions', {percent: 0});
   let video;
   try {
-    ({video} = await updateVideo({chromium, chromePath, planPath: saved.plan, plan, title: single.title, captions, retime: !rerecorded}));
+    ({video} = await updateVideo({chromium, chromePath, planPath: saved.plan, plan, title: single.title, captions, draw, retime: !rerecorded}));
   } catch (error) {
     // The footage is safe; the captions can be added again.
     log(`Couldn't add the captions: ${error.message}. Try Add Captions again.`);
@@ -3225,9 +3274,11 @@ async function quickMain() {
   stand-in captions <plan.json>               Update the demo's video with the plan's captions and pauses
   stand-in effects <plan.json> [--rehearse]   Re-record the demo with the plan's effects, and update its video
                                               (--rehearse: try it without recording)
-  stand-in rename <plan.json> "<name>"        Name the demo, and its video (fidelity.com-529-search.mp4)
+  stand-in rename <plan.json> "<name>"        Name the demo, and its video (example.net-product-tour.mp4)
 
 Each demo has one video, in stand-in/<site>-<date>-<time>/. Adding captions or re-recording updates it.
+A new demo starts with the settings of the newest one, or those in stand-in/.next-demo.json if changed
+since (the Settings panel in VS Code writes it).
 
 Options:
   --output VIDEO.mp4     Save the video to this new file instead (captions can't be added to it later)
@@ -3268,7 +3319,7 @@ Press Shift twice, quickly, in the page to start and stop recording, or press En
 
   // One video per demo (in stand-in/): the recording goes into the hidden footage, and the video is made from it.
   // A plan outside stand-in/, or --output: the video goes to `direct` once the re-recording has worked.
-  let plan, planPath, videoPath, single = null, direct = null;
+  let plan, planPath, videoPath, single = null, direct = null, defaults = {};
   if (rerecord) {
     planPath = resolve(positionals[1]);
     let raw;
@@ -3320,7 +3371,9 @@ Press Shift twice, quickly, in the page to start and stop recording, or press En
       single = {video: resolve(HOME, name, `${name}.mp4`)};
       videoPath = resolve(HOME, name, FOOTAGE);
     }
-    plan = normalisePlan({url: url.href, profileDir: resolve(HOME, '.sessions', 'stand-in')});
+    // The settings for the next demo (see nextDemoSettings), read before this demo's folder exists.
+    defaults = await nextDemoSettings();
+    plan = normalisePlan({...defaults, url: url.href, profileDir: resolve(HOME, '.sessions', 'stand-in')});
   }
   if (!/\.mp4$/i.test(videoPath)) throw new UserError('Video output must end in .mp4.');
   if (!options.rehearse && existsSync(videoPath)) throw new UserError(`Video already exists: ${videoPath}. Choose a new output path.`);
@@ -3369,8 +3422,12 @@ Press Shift twice, quickly, in the page to start and stop recording, or press En
     await ctx.addInitScript(keepEvalInit);
     await ctx.addInitScript(overlayInit, plan.overlay);
     await ctx.addInitScript(oneTabInit);
+    // Zoom enlarges the page in the recording and in re-recordings alike.
+    if (plan.zoom && plan.zoom !== 1)
+      await ctx.addInitScript(z => { const set = () => { if (document.documentElement) document.documentElement.style.zoom = z; };
+        set(); document.addEventListener('DOMContentLoaded', set); }, String(plan.zoom));
     if (!rerecord) {
-      const capture = await liveCapture({ctx, page, plan, planPath, profileDir: plan.profileDir});
+      const capture = await liveCapture({ctx, page, plan, planPath, profileDir: plan.profileDir, settings: defaults});
       const {done, toggle, interrupt, state} = await liveRecording({ctx, page, plan, videoPath, shownAs: single?.video, capture});
       keepInOneTab(ctx, page, {active: () => state() === 'recording'});
       page.on('dialog', d => log(`Browser ${d.type()} dialog: respond in Chrome.`));
@@ -3395,9 +3452,6 @@ Press Shift twice, quickly, in the page to start and stop recording, or press En
       saved = {video: videoPath, plan: planPath, cutShort: result?.cutShort, trim: true, timeline: result?.timeline, single};
       return;
     }
-    if (plan.zoom && plan.zoom !== 1)
-      await ctx.addInitScript(z => { const set = () => { if (document.documentElement) document.documentElement.style.zoom = z; };
-        set(); document.addEventListener('DOMContentLoaded', set); }, String(plan.zoom));
     page.on('dialog', d => { log(`Accepting browser ${d.type()} dialog while re-recording.`); d.accept().catch(e => log(`Dialog failed: ${e.message}`)); });
     keepInOneTab(ctx, page, {active: () => !page.isClosed()});
     if (options.headless) await soundLikeChrome(page);
@@ -3531,7 +3585,8 @@ Press Shift twice, quickly, in the page to start and stop recording, or press En
 }
 
 export {Actor, captureInit, keepEvalInit, keepInOneTab, listenersInit, normalisePlan, oneTabInit, overlayInit, findChrome, keepWholeFragments,
-  captionEnds, liveCapture, liveRecording, makePlayable, matchTimeline, captionPlan, readTimeline, recordToFile, requireSupportedNode, saveTimeline, StepBuilder};
+  captionEnds, liveCapture, liveRecording, makePlayable, matchTimeline, captionPlan, nextDemoSettings, readTimeline, recordToFile,
+  requireSupportedNode, saveTimeline, StepBuilder, DEMO_SETTINGS};
 
 if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href)
   // Exit as soon as the work is done: a safety timer left running (such as the one for a recording

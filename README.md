@@ -40,9 +40,11 @@ Every time you stop recording, Stand-in gives you:
 Or click the **Stand-in** icon in the bar on the left of VS Code. Before your first demo, its sidebar
 shows these steps and a **Record a website** button; after that, **Record a website…** is at the top and your demos are
 underneath, newest first. Open a demo to play its video (with its length) or edit its plan, and use the
-buttons beside it to **Ask Copilot**, **Add Captions**, **Re-record with Effects** or **Show in Folder**.
-To give a demo a name of your own, such as *529 search*, right-click it and choose **Rename Demo**; the
-sidebar shows the name and its video is named after it (`fidelity.com-529-search.mp4`). A video is
+buttons beside it to **Ask Copilot**, **Add Captions**, **Re-record with Effects**, **Settings** or
+**Show in Folder**. **Settings** at the top of the sidebar sets up your next demo before you record it
+(see [Settings](#settings)).
+To give a demo a name of your own, such as *product tour*, right-click it and choose **Rename Demo**; the
+sidebar shows the name and its video is named after it (`example.net-product-tour.mp4`). A video is
 selected there as soon as it's made or updated. While Stand-in works, the top line always says what's happening and what to do next: *Opening
 Chrome…*, *Ready to record* (press Shift twice in the page), *Recording 0:12* (press Shift twice to
 stop), *Making your video… 45%*, *Adding captions… 30%* or *Re-recording: step 3 of 9*. Its **Stop**
@@ -85,9 +87,9 @@ when you recorded it, with two files you use: its video and its plan.
 
 ```
 stand-in/
-  fidelity.com-2026-11-28-14-11/
-    fidelity.com-2026-11-28-14-11.mp4        the demo's video (fidelity.com-529-search.mp4 once named)
-    fidelity.com-2026-11-28-14-11-plan.json  the plan: the file you (or Copilot) edit
+  example.net-2026-11-28-14-11/
+    example.net-2026-11-28-14-11.mp4        the demo's video (example.net-product-tour.mp4 once named)
+    example.net-2026-11-28-14-11-plan.json  the plan: the file you (or Copilot) edit
     .footage.mp4, .timeline.json, …          Stand-in's working files (hidden); don't edit
   .sessions/                                 your browser sign-ins (hidden)
 ```
@@ -115,7 +117,7 @@ seconds may be too short to save. See [Troubleshooting](docs/recipes.md) for mor
 
 ## Before you share
 
-Stand-in records everything visible in the tab, including account details, and doesn't blur anything.
+Stand-in records everything visible in the tab, including personal details, and doesn't blur anything.
 Watch the video first, and use a video editor to remove anything you don't want shown.
 For more than Stand-in does, use the right tool for the job: **iMovie** (Mac) or **Clipchamp**
 (Windows) to cut out a part, **DaVinci Resolve** (free, Mac and Windows) to blur part of the screen,
@@ -141,7 +143,7 @@ like, and the video is only replaced once the new version is ready.
   those, or when the website has changed since you recorded.
 
 **The easy way: ask Copilot.** Click the Copilot button beside a demo in the Stand-in sidebar. Copilot
-Chat opens in agent mode with a request already typed, such as *"/stand-in Change my fidelity.com demo
+Chat opens in agent mode with a request already typed, such as *"/stand-in Change my example.net demo
 from Nov 29 9:41 (plan: stand-in/…/…-plan.json): "*. The `/stand-in` at the start makes Copilot use the
 Stand-in skill, and the plan tells it which demo you mean. Finish the sentence in your own words (*"add
 a caption before each step"*, *"highlight the Search button and slow it down a little"*) and send it.
@@ -154,6 +156,11 @@ yet, Stand-in offers **Ask Copilot** too.
 **By hand.** Open the plan (**Open Plan** in the "Your video is ready" message, or **Plan** in the
 sidebar), change it as described in [the five things people change most](#the-five-things-people-change-most),
 save it, and choose the button. Everything is also on the [command line](#other-ways-to-use-stand-in).
+
+**No Copilot?** Everything except describing demos to Copilot works without it, and Stand-in only
+offers what you can use. Choose **Add Captions** on a demo without captions and pick **Add a Caption**:
+the plan opens with an example caption before the first step, selected, ready to type over. The settings
+are all in the **Settings** panel.
 
 ### Add Captions
 
@@ -200,12 +207,33 @@ captions changed later go on the re-recorded version.
   terminal opens with the question, and the sidebar says *Waiting for your answer*. Type **y** there only
   if you approve its actions.
 
+### Settings
+
+**Settings** opens a tab with a control for each setting that applies to the whole demo: the video
+size and zoom, how long the first page shows and the video runs on, the caption size, the pace, the
+pause after each step, and the cursor and click ring. Changes are saved as you make them.
+
+- **Before you record:** choose **Settings** at the top of the Stand-in sidebar. Your next demo starts
+  with those settings, then choose **Record a website** there.
+- **For one demo:** choose **Settings** beside the demo. The changes stay with that demo, and the panel
+  highlights the button that puts them in the video: **Add Captions** or **Re-record with Effects**.
+
+The settings are grouped by when they reach the video. The video size and zoom shape the recording. The
+start, end and caption size are added with captions. The pace, pauses, cursor and click ring only show
+in a re-recording, because when you record by hand, you move the mouse yourself.
+
+Each new demo starts where your last one left off: with the settings of your newest demo, or the ones
+you set for the next demo if you changed those since. Copilot's changes count the same way, so asking
+it for a bigger cursor on your latest demo carries on to the next one. Changing an older demo changes
+only that demo.
+
 ### The five things people change most
 
-Copilot knows all of these, so you can simply ask for them. To make them by hand, open the plan,
-change it, save it, and choose **Add Captions** or **Re-record with Effects**. Settings go at the top of
-the plan, next to `"url"`; captions go in its `"steps"`. Add Captions uses the lead-in, ending, waits,
-captions and caption size; Re-record with Effects uses everything.
+Copilot knows all of these, so you can simply ask for them. The settings among them are also in the
+**Settings** panel. To make them by hand, open the plan, change it, save it, and choose **Add Captions**
+or **Re-record with Effects**. Settings go at the top of the plan, next to `"url"`; captions go in its
+`"steps"`. Add Captions uses the lead-in, ending, waits, captions and caption size; Re-record with
+Effects uses everything.
 
 1. **How long the first page shows.** `"leadInMs": 3000` is three seconds before the first action.
    `"tailMs": 1500` is how long the video runs on after the last one.
@@ -213,12 +241,12 @@ captions and caption size; Re-record with Effects uses everything.
    also have its own `"pauseAfter"`). `"pace": "relaxed"` or `"brisk"` slows down or speeds up the
    whole re-recording, cursor included. To linger at one point, add a step such as
    `{"action": "wait", "ms": 2000}`.
-3. **Captions.** Add `{"action": "caption", "text": "Search for a fund"}` before the step it describes;
+3. **Captions.** Add `{"action": "caption", "text": "Example caption"}` before the step it describes;
    it goes once that step is done. To keep one caption up across several steps, add
    `"until": "next caption"`; it then stays until the next caption, or until
    `{"action": "caption", "text": null}`.
    `"captionSize": 40` makes captions bigger. To draw attention to something, add
-   `{"action": "highlight", "target": {"text": "Expense ratio"}, "ms": 1500}`.
+   `{"action": "highlight", "target": {"text": "Pricing"}, "ms": 1500}`.
 4. **The cursor and clicks.** `"cursorColor": "#111111"` and `"cursorSize": 36` change the cursor.
    `"accent": "#0b6bcb"` changes the color of the ring shown on each click and of highlights, and
    `"clickEffect": false` turns the ring off. `"cursor": false` hides the cursor altogether.

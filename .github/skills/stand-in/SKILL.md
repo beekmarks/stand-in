@@ -28,7 +28,7 @@ are required. Do not write custom browser scripts or edit recorder internals whe
 
 1. Turn the requested actions into a standalone plan in a new demo folder:
    `stand-in/<site>-<YYYY-MM-DD-HH-MM>/<site>-<YYYY-MM-DD-HH-MM>-plan.json` (for example
-   `stand-in/fidelity.com-2026-11-29-06-30/fidelity.com-2026-11-29-06-30-plan.json`), adding `-2` to the
+   `stand-in/example.net-2026-11-29-06-30/example.net-2026-11-29-06-30-plan.json`), adding `-2` to the
    folder name if it is taken. Use
    `{"url": "<website URL>", "steps": [...]}`; see the plan reference and
    [schema](../../../tools/recorder/plan.schema.json). Do not require a site profile or a prior manual capture for a public
@@ -87,7 +87,7 @@ are required. Do not write custom browser scripts or edit recorder internals whe
    `timeout`, or `"optional": true`) rather than retrying blindly. The demo's video is left as it was.
 6. To name a demo, run `node "<absolute recorder path>" rename <plan.json> "<name>"` (**Rename Demo** in
    the sidebar). The name is saved as the plan's `title`, the sidebar shows it, and the video is renamed
-   after the site and the name (`fidelity.com-529-search.mp4`). An empty name takes it off.
+   after the site and the name (`example.net-product-tour.mp4`). An empty name takes it off.
 
 For either workflow, the video captures everything visible in the tab; plans and browser sessions may
 also contain sensitive information. Advise review before sharing and use of video editing software for
@@ -109,13 +109,15 @@ plan first. Keep its existing steps, targets, `url` and `profileDir`, and change
 When the person names no plan, use the newest demo folder in `stand-in/` and say which you chose. A
 request may name the demo's plan directly (`plan: stand-in/<demo>/<demo>-plan.json`, with its name or
 site and time, as the sidebar's **Ask Copilot** button writes it): use that plan. A demo the person
-calls by its name ("my 529 search demo") is the one whose plan has that `title`. A request that names
+calls by its name ("my product tour demo") is the one whose plan has that `title`. A request that names
 only a demo folder means `<demo>-plan.json` in that folder. Never edit the demo's hidden files
 (`.footage.mp4`, `.timeline.json`, `.video.json`); they are
 Stand-in's record of the video.
 
 Then update the video with **`captions`** when you can: it applies `leadInMs`, `tailMs`, `wait` steps,
-captions and `captionSize` to the demo's recording, which always works. Use **`effects`** (re-recording)
+captions and `captionSize` to the demo's recording, which always works. (If the demo's video came from
+a re-recording, its `leadInMs` and `tailMs` were part of that re-recording, so changing them needs
+`effects`.) Use **`effects`** (re-recording)
 only when the change needs it: highlights, added steps, `pauseAfter`, `pace`, cursor and click settings,
 `viewport` or `zoom`, or when `captions` says there is no recording to add captions to (plans written by
 hand). Both update the demo's one video, once the new version is ready. If a change needs a
@@ -138,7 +140,7 @@ step (default 3000). `tailMs` is how long the video runs on after the last step 
   changes `captions` makes; `pauseAfter` and `pace` need a re-recording.
 
 **3. Captions and highlights.**
-- A caption is a step of its own: `{"action": "caption", "text": "Search for a fund"}`. It appears just
+- A caption is a step of its own: `{"action": "caption", "text": "Example caption"}`. It appears just
   after the step before it and goes once the action after it is done (pointing, scrolling, waits and
   optional steps on the way, and waiting for an answer after it, count as part of that action). `captions`
   holds the video still for a moment if there isn't time to read it.
@@ -165,6 +167,19 @@ the video size, and `zoom` (such as `1.25`) enlarges the page so small text is r
 page's layout. A narrower viewport or a larger zoom can turn a site's menu into a "hamburger" button
 and hide what a step clicks, so rehearse with approval, or warn the person, after changing them.
 
+**Settings for the next demo.** A new demo starts with the settings of the newest demo, so changing
+the newest demo's plan carries on to the next one, and changing an older demo changes only that one.
+When the person asks for settings for future demos ("from now on", "for my next demo") rather than for
+a demo they already have, write them to `stand-in/.next-demo.json` instead of a plan:
+`{"settings": {...}, "newest": {"demo": "<newest demo folder>", "settings": {...}}}`. `settings` holds
+only these keys: `viewport`, `zoom`, `leadInMs`, `tailMs`, `captionSize`, `pace`, `pauseAfter`,
+`cursor`, `cursorColor`, `cursorSize`, `clickEffect`, `accent`. Start from what the next demo would get
+now (the file's `settings` if it exists and its `newest` still matches, otherwise the newest demo's
+settings) and change only what was asked. `newest` is the newest demo folder in `stand-in/` and those same
+keys from its plan as they are now (or `null` if there are no demos yet). With the Stand-in extension, the
+person can also change all of these in the **Settings** panel (at the top of the Stand-in sidebar, or
+beside a demo); mention it when they want to try values themselves.
+
 Anything not covered here is in the plan reference. Before adding captions or re-recording, check that the plan still parses
 as JSON (for example with `node -e "JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8'))" <plan>`).
 Tell the person what you changed, and where in the plan. Editing a plan that uses a saved session
@@ -177,7 +192,7 @@ claim to have checked that yourself.
 **Always end by saying where the video is.** Take its full path from the recorder's line
 (`Your video is ready: …` or `Your video is updated: …`) and give it as a Markdown link that opens it,
 with spaces written as `%20`, for example
-[fidelity.com-2026-11-29-09-41.mp4](file:///Users/me/Movies/stand-in/fidelity.com-2026-11-29-09-41/fidelity.com-2026-11-29-09-41.mp4).
+[example.net-2026-11-29-09-41.mp4](file:///Users/me/Movies/stand-in/example.net-2026-11-29-09-41/example.net-2026-11-29-09-41.mp4).
 Say what changed in it (captions added or taken off, re-recorded with effects). With the Stand-in
 extension, it also opens in VS Code by itself and is selected under its demo in the Stand-in sidebar
 (the Stand-in icon on the left of VS Code). Do this every time, and if a re-recording failed, say that

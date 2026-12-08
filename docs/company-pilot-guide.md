@@ -64,7 +64,7 @@ it too) or **Move to Trash**; you can put it back from the Trash.
 
 ## Before you share
 
-- The video shows everything that was visible in the tab. Stand-in doesn't hide account details or
+- The video shows everything that was visible in the tab. Stand-in doesn't hide personal details or
   other sensitive information, so watch it first and use video editing software to remove anything
   that shouldn't be shared: iMovie (Mac) or Clipchamp (Windows) to cut out a part, DaVinci Resolve
   (free) to blur part of the screen.
@@ -84,7 +84,7 @@ before each step"*, and send it. Copilot writes the captions and updates the vid
 the site again, so it always works.
 
 Prefer to do it yourself? Choose **Open Plan** in the "Your video is ready" message, add a step such as
-`{"action": "caption", "text": "Search for a fund"}` before the step it describes, save, and choose
+`{"action": "caption", "text": "Example caption"}` before the step it describes, save, and choose
 **Add Captions** beside the demo.
 
 **Re-record with effects.** For highlights, a bigger cursor, a slower pace, or after the website
@@ -97,6 +97,10 @@ press Enter only if you approve its actions.
 
 If a step can't be done because the site changed, Stand-in stops, says which step and why, and leaves
 your video as it was.
+
+**Settings.** To set the video size, zoom, caption size, cursor, pace and so on with controls instead,
+choose **Settings**: at the top of the Stand-in sidebar for your next demo, or beside a demo for that
+one. Each new demo starts with the settings of the one before.
 
 ## Optional: ask an assistant
 

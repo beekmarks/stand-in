@@ -102,7 +102,7 @@ function when(date, now = new Date()) {
   return `${MONTHS[date.getMonth()]} ${date.getDate()}${year} ${time}`;
 }
 
-// The site and time of the demo a plan belongs to, from its name: fidelity.com, "Nov 29 9:41".
+// The site and time of the demo a plan belongs to, from its name: example.net, "Nov 29 9:41".
 function describeDemo(planPath, now = new Date()) {
   const name = path.basename(planPath).replace(/-plan\.json$|\.json$/i, '');
   const parsed = DEMO_NAME.exec(name);
