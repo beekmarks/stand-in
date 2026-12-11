@@ -23,6 +23,12 @@ are required. Do not write custom browser scripts or edit recorder internals whe
   first, unless they already have. Some sites show security checks to browsers controlled by a program,
   look different on a second visit, or need a sign-in, and a quick manual recording shows that before
   you plan steps around it. If they'd rather go ahead, do.
+- A prototype the person serves locally (`localhost:3000`, `127.0.0.1:8080`) works like any site. It
+  must be running before you record or re-record; if it isn't, say so rather than starting it, unless
+  they ask you to. When its source is in the workspace, read it to choose steady targets (labels, roles,
+  `testId`s) for the path they want shown, and name each demo after that path with `rename`, since
+  local demos are otherwise all named after `localhost`. After the prototype changes, re-record with
+  effects to update the video.
 
 ## Assistant-directed recording
 
@@ -85,6 +91,9 @@ are required. Do not write custom browser scripts or edit recorder internals whe
    approval and only then pass `--confirm-signed-in`. Re-recording revisits the site and may fail if its
    state has changed. A failed re-recording names the failing step and the reason; fix that step (target,
    `timeout`, or `"optional": true`) rather than retrying blindly. The demo's video is left as it was.
+   When a step ran out of time ("within 10 seconds") on a site that worked before, the connection is a
+   likely cause: pages load at its speed. Say so, suggest trying again on a fast, steady connection (a
+   wired network or strong Wi-Fi), and only then raise that step's `timeout` (such as 20000).
 6. To name a demo, run `node "<absolute recorder path>" rename <plan.json> "<name>"` (**Rename Demo** in
    the sidebar). The name is saved as the plan's `title`, the sidebar shows it, and the video is renamed
    after the site and the name (`example.net-product-tour.mp4`). An empty name takes it off.

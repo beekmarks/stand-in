@@ -236,8 +236,11 @@ function createCommands(vscode, extensionPath, {runtime = () => recorderRuntime(
     if (result.video) {
       // A re-recording that didn't finish leaves the demo's video as it was.
       await showDetails(vscode, name);
+      // Something that didn't appear in time: most often the connection.
+      const slow = /within \d+ seconds|loaded more slowly/.test(String(result.error ?? ''));
       const choice = await vscode.window.showErrorMessage(
-        `The re-recording didn't finish, so your video wasn't changed. ${String(result.error ?? '').split('\n')[0]}`,
+        `The re-recording didn't finish, so your video wasn't changed. ${String(result.error ?? '').split('\n')[0]}` +
+        (slow ? ' If your connection is slow or your Wi-Fi weak, try again on a faster one.' : ''),
         ...(result.plan ? ['Open Plan'] : []), 'Show Details');
       return open(choice);
     }

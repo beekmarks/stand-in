@@ -368,6 +368,13 @@ test('Add Captions and Re-record with Effects update the demo\'s one video, and 
   await failed.commands.reRecord();
   await failed.finish({ok: false, video: '/s/demo/demo.mp4', plan: '/plans/demo.json', error: 'Step 2 of 5 failed: click “Next”\n  details'});
   assert.match(failed.errors[0].message, /^The re-recording didn't finish, so your video wasn't changed\. Step 2 of 5 failed/);
+  // Something that didn't appear in time: the message mentions the connection.
+  const slow = fixture({selections: [[{fsPath: '/plans/demo.json'}]]});
+  await slow.commands.reRecord();
+  await slow.finish({ok: false, video: '/s/demo/demo.mp4', plan: '/plans/demo.json',
+    error: 'Step 3 of 5 failed: click the link “Pricing”\n  Couldn\'t find the link “Pricing” on the page within 10 seconds.'});
+  assert.match(slow.errors[0].message, /If your connection is slow or your Wi-Fi weak, try again on a faster one\.$/);
+  assert.doesNotMatch(failed.errors[0].message, /connection/);
   assert.deepEqual(failed.errors[0].items, ['Open Plan', 'Show Details']);
   assert.deepEqual(failed.revealed, []);
   assert.ok(!failed.commandsRun.some(c => c[0] === 'vscode.openWith'));

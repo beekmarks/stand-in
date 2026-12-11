@@ -60,6 +60,23 @@ demo, and typing capital letters won't set it off. If pressing Shift twice does 
 page and try again. Or click the terminal button on the sidebar's status line (**Show Details**), click
 in the terminal that opens, and press **Enter** instead, once to start and once to stop.
 
+## A good fit: showing a prototype
+
+Stand-in works on any site Chrome can open, including one you're building and serving on your own
+computer. That makes it a quick way to get a prototype in front of the people who need to see it,
+without deploying it or booking a meeting to click through it:
+
+1. Start your prototype as usual, then record its address, such as `localhost:3000`.
+2. Walk through the path you want people to see: sign-up, the new checkout, the feature you're pitching.
+3. Add captions that say what each step shows and why it matters, and highlights on what's new.
+   Make more demos for other paths, and give each one a name with **Rename Demo**, such as
+   *new onboarding*: demos of a local address are otherwise all named after `localhost`.
+4. Share the MP4. Anyone can watch it, in Slack, Teams or a slide, without running anything.
+
+When the prototype changes, keep it running and use **Re-record with Effects**: Stand-in walks through
+the same path again on the new version and updates the video, captions and highlights included. If a
+step no longer fits, it tells you which one to change.
+
 ## Set up once
 
 You need:
@@ -201,6 +218,9 @@ captions changed later go on the re-recorded version.
 - **It tells you exactly what to fix.** If a step can't be done, it stops and names the step and the
   reason, such as "Couldn't find the link “Pricing” on the page within 10 seconds." Your video is left
   as it was. Fix that step (or ask Copilot to) and try again.
+- **It goes at your connection's speed.** Chrome waits for each page as it loads, so on a slow
+  connection or weak Wi-Fi, things appear later than when you recorded, and a step can run out of time
+  waiting. Record and re-record on a fast, steady connection. See [a slow connection](#a-slow-connection).
 - **It asks before acting as you, when needed.** Re-recording uses your saved session, so it can make
   real changes on signed-in sites. A plan you recorded is re-recorded without asking, however much you
   edit it. One Stand-in didn't record here, such as a plan from a colleague, is shown to you once: the
@@ -277,6 +297,24 @@ else. Re-recording then waits for the answer, however long it takes. See
 To try Re-record with Effects without recording anything, download this repository (**Code > Download
 ZIP**), open `examples/assistant-tour.json`, and choose **Stand-in: Re-record with Effects**. It runs on
 a fictional site included in the repository.
+
+## A slow connection
+
+Stand-in records what the website shows, as fast as your internet connection delivers it. So the
+connection shapes the video:
+
+- **When you record,** a page that loads slowly shows as a blank or half-drawn page, and a menu or
+  answer that takes a while to appear makes the video wait for it. Long waits are shortened in the
+  video, but a site that's slow throughout makes for a slow demo.
+- **When you re-record,** Chrome does each step only once what it needs has appeared, and gives up after
+  ten seconds. Something that appeared quickly when you recorded can take longer the next time, and
+  the re-recording stops at that step ("Couldn't find … within 10 seconds"). Your video is left as it
+  was.
+
+For the best results, record and re-record on a fast, steady connection: a wired network or a strong
+Wi-Fi signal, not a busy hotel or café network, and with large downloads and video calls paused. If one
+step keeps running out of time on a site that is just slow, give it more: add `"timeout": 20000` to that
+step in the plan (20 seconds), or ask Copilot to.
 
 ## Sites that push back
 

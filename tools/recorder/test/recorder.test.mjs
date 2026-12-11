@@ -1632,6 +1632,8 @@ test('a failed re-recording explains the step in plain words, makes no video, an
     assert.notEqual(code, 0);
     assert.match(output, /2\/2 {2}click the button “Pay now”/);
     assert.match(output, /Step 2 of 2 failed: click the button “Pay now”\n {2}Couldn't find the button “Pay now” on the page within 2 seconds\./);
+    // Running out of time is most often the connection: it says so.
+    assert.match(output, /loaded more slowly than when you recorded it\. A slow internet\n {2}connection or weak Wi-Fi makes things appear later: try again on a fast, steady connection\./);
     assert.match(output, /edit step 2 in plans\/checkout\.json/);
     assert.doesNotMatch(output, /\n\s+at .*\.m?js:\d+/, 'No stack trace for a problem the person can fix');
     // A plan outside stand-in/ is re-recorded into stand-in/<its name>/.

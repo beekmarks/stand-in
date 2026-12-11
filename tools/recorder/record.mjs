@@ -3465,7 +3465,7 @@ Press Shift twice, quickly, in the page to start and stop recording, or press En
       await page.goto(plan.url, {waitUntil: 'load', timeout: 45000});
     } catch (error) {
       if (error.name !== 'TimeoutError') throw new UserError(explainNavigation(error, plan.url));
-      log('The page is slow to finish loading; continuing anyway.');
+      log('The page is slow to finish loading; continuing anyway. (A slow connection makes re-recordings less reliable.)');
     }
     // A crashed tab never answers again, and Ctrl+C means "stop here": either way, stop waiting and keep the video.
     let stopRerecording, tabCrashed = false;
@@ -3529,9 +3529,13 @@ Press Shift twice, quickly, in the page to start and stop recording, or press En
             continue;
           }
           const location = shown(planPath);
+          // Something that didn't appear in time is most often the connection: pages load at its speed.
+          const timedOut = error?.name === 'TimeoutError' || /Timeout \d+ms exceeded/.test(String(error?.message));
           throw new UserError(`Step ${index + 1} of ${total} failed: ${what}\n  ${why}\n` +
             (error instanceof AssistantResponseError ? '  The assistant may not have answered, or answered somewhere Stand-in was not watching.\n' :
-              '  The page may have changed, or it was still loading.\n') +
+              timedOut ? '  The page may have changed, or it loaded more slowly than when you recorded it. A slow internet\n' +
+                '  connection or weak Wi-Fi makes things appear later: try again on a fast, steady connection.\n'
+              : '  The page may have changed, or it was still loading.\n') +
             `  To fix it, edit step ${index + 1} in ${location}: change its "target", give it a longer "timeout",\n` +
             '  or add "optional": true to skip it when it is missing. Try it without recording: add --rehearse.');
         }

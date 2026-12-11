@@ -33,7 +33,8 @@ Node.js built into VS Code. If your company manages software installations, ask 
 ## Make your first video
 
 1. Open the Command Palette and choose **Stand-in: Record Website**.
-2. Enter a website address, such as `wikipedia.org`, and press Enter.
+2. Enter a website address, such as `wikipedia.org`, and press Enter. A prototype you're running on
+   your own computer works too: enter its address, such as `localhost:3000`.
 3. When Chrome opens, get the page ready. If your demo needs you to sign in, do it now; Stand-in
    remembers the sign-in for next time.
 4. Press **Shift twice**, quickly. The tab's title now shows a red dot and a timer (● 0:01): you're
@@ -54,6 +55,10 @@ it too) or **Move to Trash**; you can put it back from the Trash.
 
 ## What to expect
 
+- Use a fast, steady connection. Stand-in records the site as fast as your connection delivers it. On
+  slow Wi-Fi, pages show half-drawn and things take longer to appear, and a re-recording can stop at a
+  step that worked before because what it needed didn't appear in time. A wired network or a strong
+  Wi-Fi signal gives the best videos.
 - Everything happens in the one tab Stand-in opened. Links and buttons that would open a new tab open
   in that tab instead, so they're in the video. The address bar, browser dialogs and sound aren't
   recorded, and neither are pop-up windows such as a sign-in window.

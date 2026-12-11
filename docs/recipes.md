@@ -85,6 +85,14 @@ can type another address in the same tab while recording. To join videos you alr
 video editor. On a Mac, open the first in QuickTime Player, choose **Edit > Add Clip to End**, pick the
 second, and save. Stand-in's videos are standard MP4s, so they join without converting.
 
+## How do I record a prototype running on my computer?
+
+Start it as you normally do, then record its address, such as `localhost:3000` or
+`127.0.0.1:8080`; Stand-in opens local addresses over `http://`. Name each demo with **Rename Demo**
+(right-click it in the sidebar), since demos of a local address are otherwise all named after
+`localhost`. After you change the prototype, leave it running on the same address and use
+**Re-record with Effects** to walk through the same path again on the new version.
+
 ## How do I make every demo look the same?
 
 Choose **Settings** at the top of the Stand-in sidebar and set them up before you record: the video
@@ -158,8 +166,15 @@ If it can't find the nav item, add a step just before it that points at the item
 
 ## Re-recording fails on a site that worked when I recorded it
 
-The site probably changed between visits, or noticed that a program is controlling the browser:
+The site probably changed between visits, loaded more slowly, or noticed that a program is controlling
+the browser:
 
+- **It loaded more slowly this time** ("Couldn't find … within 10 seconds"). Pages load at the speed of
+  your internet connection, and Chrome only does a step once what it needs has appeared. On a slow
+  connection or weak Wi-Fi, something that appeared quickly when you recorded can take longer than
+  Stand-in waits. Try again on a fast, steady connection (wired, or a strong Wi-Fi signal, with
+  downloads and video calls paused). If the site itself is slow, give that step more time: add
+  `"timeout": 20000` to it in the plan.
 - **It showed a security check** ("Just a moment…", "Verify you are human", a slider or "Press & Hold").
   Look at the end of `.last-attempt.mp4` in the demo's folder (it's hidden; in Finder press
   Cmd+Shift+. to see it). A re-recording can't pass these checks, and Stand-in
