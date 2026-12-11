@@ -37,6 +37,11 @@ Every time you stop recording, Stand-in gives you:
 3. Do your demo and press **Shift twice** again. Chrome closes, and a few seconds later the video
    opens in VS Code, ready to watch.
 
+![Stand-in in VS Code: the Stand-in sidebar lists a demo of wikipedia.org with its 12-second video and its plan, the video plays in a tab of its own, and Copilot Chat shows the one-line request that made it](media/wikipedia-screenshot.png)
+
+*Stand-in in VS Code. On the left, the Stand-in sidebar with a demo, its video and its plan. In the
+middle, the video, open in a tab of its own. On the right, the request to Copilot that made it.*
+
 Or click the **Stand-in** icon in the bar on the left of VS Code. Before your first demo, its sidebar
 shows these steps and a **Record a website** button; after that, **Record a website…** is at the top and your demos are
 underneath, newest first. Open a demo to play its video (with its length) or edit its plan, and use the
