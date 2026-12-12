@@ -28,6 +28,12 @@ Every time you stop recording, Stand-in gives you:
   with those effects. See [Add captions and effects](#add-captions-and-effects).
 - **One video per demo, always up to date.** Adding captions or effects updates the demo's video;
   there are no versions to keep track of. Change or remove a caption later and the video follows.
+- **An editor's eye.** You direct; Stand-in is your editor. When a video could be better, it suggests
+  how, in plain words: it starts slowly, it runs long, the screen sits still, it has no captions (most
+  people watch with the sound off), or a caption is too long to read. You decide: **Improve with
+  Copilot** makes the changes, and **Keep As Is** tells Stand-in the video is the way you want it, so it
+  doesn't bring it up again. See
+  [making a demo people want to watch](docs/recipes.md#how-do-i-make-a-demo-people-want-to-watch).
 
 ## How it works
 

@@ -2086,7 +2086,7 @@ async function finishVideo({chromium, chromePath, file, convert, trim}) {
   if (process.env.STAND_IN_DEBUG) log(`Converted to H.264 in ${((Date.now() - t0) / 1000).toFixed(1)} s.`);
   const note = result.removed >= 1 ? ` (${clock(result.duration - result.removed)}; pauses shortened from ${clock(result.duration)})`
     : ` (${clock(result.duration)})`;
-  return {note, cuts: result.cuts ?? []};
+  return {note, cuts: result.cuts ?? [], seconds: result.duration - (result.removed ?? 0)};
 }
 // ------------------------------------------------------------------------------------------
 // Recording straight to disk. Chrome writes the recording as a fragmented MP4 while it records, and
@@ -2845,6 +2845,65 @@ function matchTimeline(steps, recorded) {
   }
   return times;
 }
+// ------------------------------------------------------------------------------------------
+// Editor's notes: what might make a finished video better, from what is known about how people watch
+// promos and walkthroughs. Most watch with the sound off and decide in the first few seconds whether
+// to keep watching; videos under a minute hold attention best; viewers drift after about seven steps;
+// a caption longer than one line (about 42 characters) tends to be skipped. They are advice, not rules:
+// the person may be making another kind of video, and has the final say. A note the plan lists in
+// "keepAsIs" (the person chose to keep the video as it is) isn't given again. Returns at most three
+// notes, the most important first, each {id, text}. `steps`: the timeline's recorded steps;
+// `seconds`: the finished video's length.
+const NOTE = {START_S: 6, LONG_S: 90, STILL_S: 6, BARE_S: 20, LINE: 42, BEATS: 9};
+const NOTE_IDS = ['slow start', 'length', 'still', 'no captions', 'long captions', 'many captions'];
+function editorNotes({plan, steps = [], source, seconds}) {
+  const notes = [];
+  const keep = new Set(Array.isArray(plan?.keepAsIs) ? plan.keepAsIs : []);
+  const note = (id, text) => { if (!keep.has(id)) notes.push({id, text}); };
+  const timed = steps.filter(s => s.at != null);
+  const captions = (plan?.steps ?? []).filter(s => s?.action === 'caption' && typeof s.text === 'string' && s.text.trim());
+  const first = timed[0]?.at;
+  if (first != null && first > NOTE.START_S)
+    note('slow start', `Nothing happens for the first ${Math.round(first)} seconds. Viewers often decide in the first few ` +
+      'whether to keep watching: you could start on the page that shows what matters, or shorten "leadInMs".');
+  if (seconds > NOTE.LONG_S)
+    note('length', `The video is ${clock(seconds)}. For a promo or walkthrough, under a minute holds attention best: ` +
+      'you could keep what makes your point and put the rest in a second demo.');
+  if (source === 're-recording') {
+    let still = null;
+    for (let i = 1; i < timed.length; i++) {
+      const gap = timed[i].at - (timed[i - 1].done ?? timed[i - 1].at);
+      if (gap > NOTE.STILL_S && (!still || gap > still.gap)) still = {gap, at: timed[i - 1].done ?? timed[i - 1].at, step: timed[i]};
+    }
+    if (still) {
+      // The plan's own step, which has what the timeline leaves out (a page's address, say).
+      const times = matchTimeline(plan?.steps ?? [], steps), k = times.indexOf(still.step.at);
+      note('still', `The video holds still for ${Math.round(still.gap)} seconds at ${clock(still.at)}, before ` +
+        `"${describeStep(k >= 0 ? plan.steps[k] : still.step)}". If that isn't on purpose, shorten the wait or pause there.`);
+    }
+  }
+  if (!captions.length && seconds > NOTE.BARE_S && timed.length)
+    note('no captions', 'There are no captions. Most people watch with the sound off, so captions are what tell them ' +
+      'what they are seeing.');
+  const long = captions.filter(s => s.text.trim().length > NOTE.LINE);
+  if (long.length)
+    note('long captions', `${long.length === 1 ? 'A caption runs' : `${long.length} captions run`} past one line ` +
+      `(${NOTE.LINE} characters), such as "${long[0].text.trim()}". Short captions are more likely to be read.`);
+  if (captions.length > NOTE.BEATS)
+    note('many captions', `There are ${captions.length} captions, and viewers tend to drift after about seven steps: ` +
+      'you could keep the ones that matter most, with the best in the first half.');
+  return notes.slice(0, 3);
+}
+// Shows the notes after the video is made, and returns them for the result.
+function giveNotes(notes) {
+  if (!notes.length) return notes;
+  log(notes.length === 1 ? "Editor's note:" : "Editor's notes:");
+  for (const {text} of notes) log(`  - ${text}`);
+  log(`  If the video is the way you want it, add "keepAsIs": ${JSON.stringify(notes.map(n => n.id))} to its plan, ` +
+    "and Stand-in won't mention " + (notes.length === 1 ? 'it' : 'them') + ' again.');
+  return notes;
+}
+
 // What adding captions does with the plan: for every wait and caption, the moments of the recorded steps around it.
 function captionPlan(plan, recorded) {
   const steps = plan.steps;
@@ -3217,8 +3276,9 @@ async function captionsInPlace(planPath, raw, plan, options) {
     const effectsOnly = EFFECTS_ONLY.filter(k => raw[k] !== undefined || (k === 'pauseAfter' && raw.steps.some(s => s?.pauseAfter != null)));
     if (effectsOnly.length) log(`These settings only apply when you re-record with effects: ${effectsOnly.join(', ')}.`);
     log(`Your video is updated: ${video}${result ? ` (${clock(result.after)})` : ''}`);
+    const notes = giveNotes(editorNotes({plan: raw, steps: timeline.steps, source: timeline.source, seconds: result?.after}));
     doneMaking(shownVideo);
-    await writeResult({ok: true, video, plan: planPath});
+    await writeResult({ok: true, video, plan: planPath, ...(notes.length ? {notes} : {})});
   } finally { doneMaking(shownVideo); }
 }
 
@@ -3260,7 +3320,7 @@ async function finishSingle({chromium, chromePath, saved, convert}) {
   // Stopped while the video is being made: a re-recording leaves the video as it was; a new demo keeps
   // its recording as its video.
   if (rerecorded) interruption.unchanged = single.video; else interruption.keepAs = single.video;
-  const {note, cuts} = await finishVideo({chromium, chromePath, file: saved.video, convert, trim: saved.trim});
+  const {note, cuts, seconds: footageSeconds} = await finishVideo({chromium, chromePath, file: saved.video, convert, trim: saved.trim});
   const footage = join(folder, FOOTAGE);
   if (saved.video !== footage) await rename(saved.video, footage);
   const timeline = saved.timeline ?? saved.moments;
@@ -3274,18 +3334,23 @@ async function finishSingle({chromium, chromePath, saved, convert}) {
   // A demo set up with its own lead-in or tail (in the Settings panel, say) gets them straight away.
   const draw = captions || (!!plan && !rerecorded && setsTiming(raw) && existsSync(join(folder, TIMELINE)));
   if (draw) status('captions', {percent: 0});
-  let video;
+  let video, drawn = null;
   try {
-    ({video} = await updateVideo({chromium, chromePath, planPath: saved.plan, plan, title: single.title, captions, draw, retime: !rerecorded}));
+    ({video, result: drawn} = await updateVideo({chromium, chromePath, planPath: saved.plan, plan, title: single.title, captions, draw, retime: !rerecorded}));
   } catch (error) {
     // The footage is safe; the captions can be added again.
     log(`Couldn't add the captions: ${error.message}. Try Add Captions again.`);
     ({video} = await updateVideo({chromium, chromePath, planPath: saved.plan, plan, title: single.title, captions: false}));
   }
   if (!rerecorded && existsSync(saved.plan)) log(`Plan: ${resolve(saved.plan)}`);
-  log(`${rerecorded ? 'Your video is updated' : 'Your video is ready'}: ${video}${note}`);
+  log(`${rerecorded ? 'Your video is updated' : 'Your video is ready'}: ${video}${drawn ? ` (${clock(drawn.after)})` : note}`);
+  let notes = [];
+  try {
+    const recorded = existsSync(join(folder, TIMELINE)) ? readTimeline(JSON.parse(await readFile(join(folder, TIMELINE), 'utf8'))) : null;
+    notes = giveNotes(editorNotes({plan: raw, steps: recorded?.steps, source: recorded?.source, seconds: drawn?.after ?? footageSeconds}));
+  } catch {}
   doneMaking(single.video, video);
-  await writeResult({ok: true, video, plan: saved.plan});
+  await writeResult({ok: true, video, plan: saved.plan, ...(notes.length ? {notes} : {})});
 }
 
 async function quickMain() {
@@ -3636,7 +3701,7 @@ Press Shift twice, quickly, in the page to start and stop recording, or press En
 }
 
 export {Actor, captureInit, keepEvalInit, keepInOneTab, listenersInit, normalisePlan, oneTabInit, overlayInit, findChrome, keepWholeFragments,
-  captionEnds, liveCapture, liveRecording, makePlayable, matchTimeline, captionPlan, nextDemoSettings, readTimeline, recordToFile,
+  captionEnds, editorNotes, liveCapture, liveRecording, makePlayable, matchTimeline, captionPlan, nextDemoSettings, readTimeline, recordToFile,
   requireSupportedNode, saveTimeline, StepBuilder, DEMO_SETTINGS};
 
 if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href)

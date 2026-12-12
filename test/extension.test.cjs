@@ -363,6 +363,26 @@ test('Add Captions and Re-record with Effects update the demo\'s one video, and 
   await captions.finish({ok: true, video: '/s/demo/demo.mp4', plan: '/plans/demo.json'});
   assert.equal(captions.messages[0].message, 'Your video is updated: /s/demo/demo.mp4');
   assert.deepEqual(captions.revealed, ['/s/demo/demo.mp4']);
+  // Editor's notes: the first shows; Copilot can be asked to act on them, or the demo kept as it is.
+  const notes = [{id: 'length', text: 'The video is 1:45. For a promo, under a minute holds attention best.'},
+    {id: 'no captions', text: 'There are no captions.'}];
+  const noted = fixture({selections: [[{fsPath: '/plans/demo.json'}]], messageChoice: 'Improve with Copilot'});
+  await noted.commands.addCaptions();
+  await noted.finish({ok: true, video: '/s/demo/demo.mp4', plan: '/plans/demo.json', notes});
+  assert.equal(noted.messages[0].message, "Your video is updated: /s/demo/demo.mp4. Editor's note: " +
+    'The video is 1:45. For a promo, under a minute holds attention best. (1 more in the details.)');
+  assert.deepEqual(noted.messages[0].items, ['Improve with Copilot', 'Keep As Is', 'Show Details', 'Open Plan']);
+  const asked = noted.commandsRun.find(([command]) => command === 'workbench.action.chat.open');
+  assert.match(asked[1].query, /^\/stand-in Improve my .*demo \(plan: \/plans\/demo\.json\), then update its video\. Stand-in's editor's notes on it: The video is 1:45\..* There are no captions\.$/);
+  // Keep As Is: saved in the plan, before its steps, and confirmed.
+  const own = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'keep-')), 'demo-plan.json');
+  fs.writeFileSync(own, JSON.stringify({url: 'https://www.example.net/', zoom: 1.25, steps: [{action: 'caption', text: 'Start here'}, {action: 'click', target: {text: 'Go'}}]}));
+  const kept = fixture({selections: [[{fsPath: own}]], messageChoice: 'Keep As Is'});
+  await kept.commands.addCaptions();
+  await kept.finish({ok: true, video: '/s/demo/demo.mp4', plan: own, notes});
+  assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(own, 'utf8'))), ['url', 'zoom', 'keepAsIs', 'steps']);
+  assert.deepEqual(JSON.parse(fs.readFileSync(own, 'utf8')).keepAsIs, ['length', 'no captions']);
+  assert.match(kept.messages.at(-1).message, /^Got it\. Stand-in won't mention those again for this demo\.$/);
   // A re-recording that didn't finish leaves the video as it was: it isn't opened again, and the reason shows.
   const failed = fixture({selections: [[{fsPath: '/plans/demo.json'}]]});
   await failed.commands.reRecord();

@@ -68,6 +68,20 @@ A re-recording with effects replaces the kept recording, and its captions are ad
 afterwards, so they can still be changed without re-recording. If a re-recording fails, the demo's
 video is left as it was, and what it got through is kept as `.last-attempt.mp4` for a look.
 
+## Keeping a demo as it is
+
+When Stand-in finishes a video, it may add editor's notes: suggestions from what usually works for
+promos and walkthroughs. If the video is the way you want it, list those notes in `keepAsIs` and Stand-in
+won't give them again for this demo (choosing **Keep As Is** in VS Code does this for you):
+
+```json
+"keepAsIs": ["length", "long captions"]
+```
+
+The notes are `slow start` (nothing happens for the first few seconds), `length` (over a minute and a
+half), `still` (the screen holds still for a long time), `no captions`, `long captions` (over one line,
+about 42 characters) and `many captions` (more than nine).
+
 ## Settings
 
 All are optional, and go at the top of the plan beside `url`.

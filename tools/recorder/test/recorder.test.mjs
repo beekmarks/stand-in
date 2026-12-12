@@ -2017,6 +2017,34 @@ test('a caption after a step appears once that step is done: after a page change
   assert.equal(readTimeline({moments: [[1, 'click', 'not a target']]}).edited, true);
 });
 
+test("editor's notes offer what would make a video better, at most three, and respect the plan's keepAsIs", async () => {
+  const {editorNotes} = await import('../record.mjs');
+  const step = (at, done, action = 'click', target = {role: 'button', name: 'Next'}) => ({at, done, action, target});
+  const caption = text => ({action: 'caption', text});
+  const texts = notes => notes.map(note => note.text);
+  // A good demo: quick to start, short, captioned, no dead air.
+  const good = {steps: [caption('Search for a plan'), {action: 'click'}, caption('Compare them'), {action: 'click'}]};
+  assert.deepEqual(editorNotes({plan: good, steps: [step(1.5, 2.5), step(4, 6)], source: 're-recording', seconds: 40}), []);
+  // A slow start, too long, a still stretch, and no captions.
+  const slow = {steps: [{action: 'click', target: {role: 'button', name: 'Next'}}, {action: 'click', target: {role: 'link', name: 'Pricing'}}]};
+  const slowSteps = [step(9, 10), step(19, 20, 'click', {role: 'link', name: 'Pricing'})];
+  const notes = editorNotes({plan: slow, steps: slowSteps, source: 're-recording', seconds: 105});
+  assert.deepEqual(notes.map(note => note.id), ['slow start', 'length', 'still']);
+  assert.match(notes[0].text, /^Nothing happens for the first 9 seconds/);
+  assert.match(notes[1].text, /^The video is 1:45\. For a promo or walkthrough, under a minute/);
+  assert.match(notes[2].text, /^The video holds still for 9 seconds at 0:10, before "click the link “Pricing”"\. If that isn't on purpose/);
+  // The director has the final say: what the plan keeps as it is isn't raised again, and the next note shows.
+  assert.deepEqual(editorNotes({plan: {...slow, keepAsIs: ['length', 'slow start']}, steps: slowSteps, source: 're-recording',
+    seconds: 105}).map(note => note.id), ['still', 'no captions']);
+  // Captions: one too long, and too many of them.
+  const many = {steps: Array.from({length: 11}, (_, i) => caption(i ? `Step ${i}` : 'This caption is far too long to be read in the moment it is up'))};
+  const said = texts(editorNotes({plan: many, steps: [step(1, 2)], source: 're-recording', seconds: 50}));
+  assert.match(said[0], /^A caption runs past one line \(42 characters\), such as "This caption is far too long/);
+  assert.match(said[1], /^There are 11 captions, and viewers tend to drift after about seven steps/);
+  // A recording made by hand isn't told about still stretches: Stand-in already shortens its pauses.
+  assert.deepEqual(editorNotes({plan: good, steps: [{at: 1, action: 'click'}, {at: 20, action: 'click'}], source: 'recording', seconds: 30}), []);
+});
+
 test('adding captions finds the recorded steps in a plan that was edited, and says when there is no recording', async () => {
   const {matchTimeline, captionPlan} = await import('../record.mjs');
   const a = {role: 'link', name: 'Products'}, b = {role: 'button', name: 'Search'}, c = {label: 'Query'};

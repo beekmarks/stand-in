@@ -121,11 +121,40 @@ their own. Never make copies or versions of a demo's video: Stand-in keeps one p
 
 Whenever you write a plan's captions and highlights, or add steps to tell a story rather than replay
 what the person did, write the script first and the JSON second. A demo is a short story told with
-captions; every step either shows what the caption on screen says or gets the viewer to it.
+captions; every step either shows what the caption on screen says or gets the viewer to it. What
+follows comes from how people actually watch demos: most watch with the sound off, so the captions are
+the narration; many decide within the first few seconds whether to keep watching; videos under a
+minute hold attention best, and about half the audience is gone by the halfway point; viewers drift
+after about seven steps.
 
-1. **Write the story as captions first.** One caption per beat, a beat being one thing the viewer
-   should take away ("It lives in VS Code"). Aim for 5 to 9 beats and under a minute. Cut any beat
-   that doesn't serve the point the person wants to make.
+**You are the person's editor; they are the director.** They decide what the video is about and what
+kind of video it is, and they have the final say. Everything below is what usually works for promos
+and walkthroughs; they may be making something else (a training video, a slow tour for a kiosk, a
+record of a bug), and then their judgment wins. So:
+
+- Do what they ask. When a request goes against what usually works (four-second highlights, a
+  two-minute promo, a long caption), say so once, briefly, with the reason, and ask the one question
+  that tells you what they're after ("Is this meant to be slow-paced, for a kiosk or a training
+  session?"). Then do it their way unless they change their mind.
+- Never quietly "fix" a choice they made on purpose, in this request or an earlier one. If you think
+  something they wrote could be better, suggest it; don't change it.
+- When they say to keep something as it is, add the matching note to the plan's `keepAsIs` list
+  (`slow start`, `length`, `still`, `no captions`, `long captions`, `many captions`) and don't raise
+  it again. Before suggesting changes to a demo, read its `keepAsIs`: what's listed there was decided.
+- Ask a clarifying question only when the answer would change what you do, and at most one at a time.
+
+0. **Know who it's for and what they should do next.** If the person hasn't said, ask once, in one
+   question: who will watch it, and what should they do after watching (try the product, read the docs,
+   approve the project)? That decides the opening, the beats and the last caption. If they'd rather not
+   say, go ahead with your best reading and say what you assumed.
+1. **Write the story as captions first.** Open with the payoff, not the setup: the first beat shows
+   the thing worth seeing (the result, the answer, the new screen), not a home page or a sign-in. Make
+   one main promise, then the beats that prove it, then a last caption that says what to do next ("Try
+   it at example.net/start"). One caption per beat, a beat being one thing the viewer should take away.
+   About 5 to 7 beats and under a minute, with the best one in the first half. Cut any beat that
+   doesn't serve the promise; a second demo can cover the rest. Keep each caption to one line of 42
+   characters or fewer, in plain words, saying why it matters ("Compare plans side by side") rather
+   than what is clicked ("Click Compare").
 2. **Each beat shows exactly what its caption says, on the page it talks about.** Under each caption
    put only the steps that show it: get there (`goto`, or `scroll` with `to`), then one action (a
    click, some typing) or one `highlight` of the very thing the caption names, visible on screen. Never
@@ -151,10 +180,18 @@ captions; every step either shows what the caption on screen says or gets the vi
    (read it, never edit it). Each moment is `[start, action, target, done]`, in seconds into the video.
    A gap of more than about 4 seconds between one step's `done` and the next step's start is dead time:
    find the wait, pause or setting that causes it. For each caption, check that the step after it is on
-   the page the caption talks about. Fix the plan and re-record if needed, then tell the person the
-   video's length and what each beat shows.
+   the page the caption talks about. Stand-in's own output ends with **editor's notes** when it sees
+   something that might be better (a slow start, a long video, a still stretch, missing or long
+   captions, too many beats). Where they match what the person is after, act on them; where a note
+   goes against something the person asked for, don't change it: mention it, and offer to keep the
+   video as it is (`keepAsIs`). Fix the plan and re-record if needed, then tell
+   the person the video's length and what each beat shows.
 
 ## Changing an existing plan
+
+The person directs and you edit (see "You are the person's editor" above): make the change they ask
+for, give your advice once if you have any, and leave alone what they decided, including anything in
+the plan's `keepAsIs`.
 
 People most often ask to change five things: the start, the timing, captions, the cursor and clicks,
 and the video's size. Do these by editing the demo's plan (`stand-in/<demo>/<demo>-plan.json`), not by

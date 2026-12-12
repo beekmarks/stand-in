@@ -95,11 +95,18 @@ Start it as you normally do, then record its address, such as `localhost:3000` o
 
 ## How do I make a demo people want to watch?
 
-Treat the captions as the script, and make everything else serve them. This matters most when you add
-captions and highlights to a demo, or write steps of your own:
+Treat the captions as the script, and make everything else serve them. Most people watch with the
+sound off and decide within seconds whether to keep watching, so the captions do the talking and the
+opening does the selling. This matters most when you add captions and highlights to a demo, or write
+steps of your own:
 
-- **One caption per idea.** Write the captions first, as the story you want to tell, one short line
-  each. Five to nine is plenty for a demo under a minute.
+- **Know who it's for and what they should do next.** That decides where you start and how you end.
+- **Open with the payoff.** Start on the thing worth seeing (the result, the answer, the new screen),
+  not a home page or a sign-in.
+- **One promise, about seven beats, under a minute.** Write the captions first, as the story you want
+  to tell, one idea each, with the best one in the first half. Keep each to one line (about 42
+  characters) that says why it matters. Put the rest in a second demo.
+- **End with what to do next**, such as *"Try it at example.net/start"*.
 - **Show exactly what each caption says.** Under each caption, keep only the steps that get to the
   thing it talks about and show it: one click, some typing, or one highlight on that very thing. Cut
   steps that are only there to fill time.
@@ -113,9 +120,16 @@ captions and highlights to a demo, or write steps of your own:
 - **End on a clean screen:** no open menu or suggestion list, with the last caption over the last
   thing worth seeing.
 
+These are what usually works for promos and walkthroughs. If you're making another kind of video (a
+training video, a slow-paced tour for a kiosk, a record of a bug), follow your own judgment.
+
 Then watch it once from start to finish. If a moment drags or a caption sits on the wrong screen, fix
-that step and choose **Re-record with Effects**. If you use Copilot, you can ask it to tighten the demo:
-it follows the same rules.
+that step and choose **Re-record with Effects**. Stand-in helps here too, as your editor: when it sees
+something that might be better (a slow start, a long video, a still stretch, missing or long captions,
+too many steps), the "Your video is ready" message ends with an **editor's note**, and **Show Details**
+lists them all. You have the final say. **Improve with Copilot** asks Copilot to make those changes;
+**Keep As Is** tells Stand-in the video is the way you want it, and it won't mention them again for
+that demo.
 
 ## How do I make every demo look the same?
 

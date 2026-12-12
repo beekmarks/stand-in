@@ -222,7 +222,22 @@ function createCommands(vscode, extensionPath, {runtime = () => recorderRuntime(
       else if (choice === 'Show in Folder') await vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(result.video));
       else if (choice === 'Open Plan') await openPlanBeside(vscode, result.plan);
       else if (choice === 'Show Details') await showDetails(vscode, name);
+      else if (choice === 'Improve with Copilot') await askCopilot(result.plan, 'notes', notes.map(note => note.text));
+      else if (choice === 'Keep As Is') {
+        // The person has the final say: these notes aren't given again for this demo.
+        try {
+          keepAsIs(result.plan, notes.map(note => note.id));
+          await vscode.window.showInformationMessage(notes.length === 1 ? "Got it. Stand-in won't mention that again for this demo."
+            : "Got it. Stand-in won't mention those again for this demo.");
+        } catch (error) {
+          await vscode.window.showErrorMessage(`Couldn't save that to the plan: ${error.message}`);
+        }
+      }
     };
+    // Editor's notes: what might make the video better (the recorder writes them; all of them are in the
+    // terminal). The first shows in the message; the person decides what to do with them.
+    const notes = (Array.isArray(result.notes) ? result.notes : [])
+      .filter(note => typeof note?.text === 'string' && typeof note?.id === 'string');
     // The new (or updated) video opens in a VS Code tab, ready to watch, and is selected in the sidebar.
     if (result.video && result.ok) {
       await playInEditor(vscode, result.video).catch(() => {});
@@ -230,9 +245,13 @@ function createCommands(vscode, extensionPath, {runtime = () => recorderRuntime(
     }
     if (result.ok && result.video) {
       // The full path, so it's clear where the video is.
-      const choice = await vscode.window.showInformationMessage(
-        `${name === 'Record website' ? 'Your video is ready' : 'Your video is updated'}: ${result.video}`,
-        'Show in Folder', ...(result.plan ? ['Open Plan'] : []), 'Open in Video Player');
+      const done = `${name === 'Record website' ? 'Your video is ready' : 'Your video is updated'}: ${result.video}`;
+      const choice = notes.length
+        ? await vscode.window.showInformationMessage(`${done}. Editor's note: ${notes[0].text}` +
+          (notes.length > 1 ? ` (${notes.length - 1} more in the details.)` : ''),
+          ...(copilot() && result.plan ? ['Improve with Copilot'] : []), ...(result.plan ? ['Keep As Is'] : []),
+          ...(notes.length > 1 ? ['Show Details'] : []), ...(result.plan ? ['Open Plan'] : []))
+        : await vscode.window.showInformationMessage(done, 'Show in Folder', ...(result.plan ? ['Open Plan'] : []), 'Open in Video Player');
       return open(choice);
     }
     if (result.video) {
@@ -466,11 +485,11 @@ function createCommands(vscode, extensionPath, {runtime = () => recorderRuntime(
     else if (choice === 'Open Settings') await commands.settings({planPath});
   }
   // Opens Copilot Chat with a request about this demo typed in, ready to change and send.
-  async function askCopilot(planPath, kind) {
+  async function askCopilot(planPath, kind, notes) {
     const query = copilotRequest(planPath, kind, file => {
       const local = (vscode.workspace.workspaceFolders ?? []).find(f => file.startsWith(f.uri.fsPath + path.sep));
       return local ? path.relative(local.uri.fsPath, file).split(path.sep).join('/') : file;
-    });
+    }, notes);
     // Agent mode, so Copilot can edit the plan and run Stand-in; typed in but not sent, to finish first.
     try { await vscode.commands.executeCommand('workbench.action.chat.open', {query, isPartialQuery: true, mode: 'agent'}); }
     catch {
@@ -489,7 +508,22 @@ function createCommands(vscode, extensionPath, {runtime = () => recorderRuntime(
 // The request typed into Copilot Chat for a demo. It starts with /stand-in, so Copilot uses the Stand-in
 // skill, and names the demo's plan, so it works on the right demo; then what to do, with an example to
 // change.
-function copilotRequest(planPath, kind, shown = file => file) {
+// Keeps a demo as it is: the editor's notes named here aren't given again for it. Saved in the plan, the
+// person's own file, where Copilot sees it too.
+function keepAsIs(planPath, ids) {
+  const plan = JSON.parse(fs.readFileSync(planPath, 'utf8'));
+  const kept = [...new Set([...(Array.isArray(plan.keepAsIs) ? plan.keepAsIs : []), ...ids])];
+  const next = {};
+  for (const [key, value] of Object.entries(plan)) {
+    if (key === 'keepAsIs') continue;
+    if (key === 'steps') next.keepAsIs = kept;
+    next[key] = value;
+  }
+  if (!('keepAsIs' in next)) next.keepAsIs = kept;
+  fs.writeFileSync(planPath, JSON.stringify(next, null, 2) + '\n');
+}
+
+function copilotRequest(planPath, kind, shown = file => file, notes = []) {
   const demo = planPath ? describeDemo(planPath) : null;
   let title = '';
   try { title = planPath ? String(JSON.parse(fs.readFileSync(planPath, 'utf8')).title ?? '').trim() : ''; } catch {}
@@ -497,7 +531,8 @@ function copilotRequest(planPath, kind, shown = file => file) {
     : `my ${demo.site} demo${demo.when ? ` from ${demo.when}` : ''}`;
   const plan = planPath ? ` (plan: ${shown(planPath)})` : '';
   if (kind === 'captions') return `/stand-in Add captions to ${which}${plan}. Put a short caption before each main step, saying what it shows.`;
-  if (kind === 'effects') return `/stand-in Re-record ${which}${plan} with effects: highlight the most important button, and use a slightly slower pace.`;
+  if (kind === 'effects') return `/stand-in Re-record ${which}${plan} with effects: highlight what each caption is about.`;
+  if (kind === 'notes') return `/stand-in Improve ${which}${plan}, then update its video. Stand-in's editor's notes on it: ${notes.join(' ')}`;
   return `/stand-in Change ${which}${plan}: `;
 }
 
@@ -570,5 +605,5 @@ function activate(context) {
   context.subscriptions.push(vscode.workspace.onDidChangeWorkspaceFolders(watch), {dispose: () => watchers.forEach(w => w.dispose())});
 }
 
-module.exports = {activate, addExampleCaption, createCommands, checkNode, copilotInstalled, copilotRequest, defaultFolder, planContents,
+module.exports = {activate, addExampleCaption, createCommands, checkNode, copilotInstalled, copilotRequest, defaultFolder, keepAsIs, planContents,
   recorderRuntime, renameDemo, slug, websiteAddress};
