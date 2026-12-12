@@ -93,6 +93,30 @@ Start it as you normally do, then record its address, such as `localhost:3000` o
 `localhost`. After you change the prototype, leave it running on the same address and use
 **Re-record with Effects** to walk through the same path again on the new version.
 
+## How do I make a demo people want to watch?
+
+Treat the captions as the script, and make everything else serve them. This matters most when you add
+captions and highlights to a demo, or write steps of your own:
+
+- **One caption per idea.** Write the captions first, as the story you want to tell, one short line
+  each. Five to nine is plenty for a demo under a minute.
+- **Show exactly what each caption says.** Under each caption, keep only the steps that get to the
+  thing it talks about and show it: one click, some typing, or one highlight on that very thing. Cut
+  steps that are only there to fill time.
+- **Put the caption on the right screen.** A caption appears once the step before it is done. If it
+  describes a new page, or something further down, put it after the `goto` or `scroll` that gets there.
+  To take a caption away before moving on, add `{"action": "caption", "text": null}`.
+- **Scroll to things with `to`:** `{"action": "scroll", "to": {"text": "Pricing"}}`.
+- **Don't add pauses for reading.** Stand-in keeps each caption up until there's been time to read it,
+  while its action plays. Extra `wait` steps, `"pace": "relaxed"` and a large `pauseAfter` all add up to
+  long, still stretches.
+- **End on a clean screen:** no open menu or suggestion list, with the last caption over the last
+  thing worth seeing.
+
+Then watch it once from start to finish. If a moment drags or a caption sits on the wrong screen, fix
+that step and choose **Re-record with Effects**. If you use Copilot, you can ask it to tighten the demo:
+it follows the same rules.
+
 ## How do I make every demo look the same?
 
 Choose **Settings** at the top of the Stand-in sidebar and set them up before you record: the video

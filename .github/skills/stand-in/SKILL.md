@@ -117,6 +117,43 @@ you to, and then move whole demo folders to the Trash rather than deleting them 
 never delete a demo's plan or its hidden files (`.footage.mp4`, `.timeline.json`, `.video.json`) on
 their own. Never make copies or versions of a demo's video: Stand-in keeps one per demo.
 
+## Scripting a demo people want to watch
+
+Whenever you write a plan's captions and highlights, or add steps to tell a story rather than replay
+what the person did, write the script first and the JSON second. A demo is a short story told with
+captions; every step either shows what the caption on screen says or gets the viewer to it.
+
+1. **Write the story as captions first.** One caption per beat, a beat being one thing the viewer
+   should take away ("It lives in VS Code"). Aim for 5 to 9 beats and under a minute. Cut any beat
+   that doesn't serve the point the person wants to make.
+2. **Each beat shows exactly what its caption says, on the page it talks about.** Under each caption
+   put only the steps that show it: get there (`goto`, or `scroll` with `to`), then one action (a
+   click, some typing) or one `highlight` of the very thing the caption names, visible on screen. Never
+   add steps just to show off a feature (scrolling a random page to show scrolling, typing a search you
+   don't submit).
+3. **Put each caption on the screen it describes.** A caption appears once the step before it is done
+   and stays while its action plays. When it describes what's on a new page or further down the page,
+   put it after the `goto` or `scroll` that gets there; when it describes the move itself ("Open the
+   pricing page"), put it before. Take a caption away with `{"action": "caption", "text": null}` before
+   going to a page it doesn't belong on.
+4. **Scroll to something with `to`:** `{"action": "scroll", "to": <target>, "duration": 1200}`.
+   (`target` is for scrolling inside a list or panel.)
+5. **Let the captions set the timing.** Stand-in gives each caption a moment to be noticed, then plays
+   its action and keeps the caption up until it has been read. So don't add `wait`s for reading, and
+   don't use `pace: "relaxed"` or a large `pauseAfter` to make room for captions: those slow every step
+   and add up. Highlights of 1500 to 2500 ms are enough. Use a `wait` (1000 to 2000 ms) only to let a
+   result sink in.
+6. **No dead time.** The first action within about 2 seconds (`leadInMs` 1000 to 2000), and nothing
+   still on screen for more than about 3 seconds without a reason.
+7. **End on a clean frame:** the last caption over the last meaningful screen, with no open menu,
+   suggestion list or half-loaded page. A `tailMs` of 2000 to 3000 holds it.
+8. **Check the result before handing it over.** After re-recording, read the demo's `.timeline.json`
+   (read it, never edit it). Each moment is `[start, action, target, done]`, in seconds into the video.
+   A gap of more than about 4 seconds between one step's `done` and the next step's start is dead time:
+   find the wait, pause or setting that causes it. For each caption, check that the step after it is on
+   the page the caption talks about. Fix the plan and re-record if needed, then tell the person the
+   video's length and what each beat shows.
+
 ## Changing an existing plan
 
 People most often ask to change five things: the start, the timing, captions, the cursor and clicks,
@@ -151,16 +188,19 @@ step (default 3000). `tailMs` is how long the video runs on after the last step 
 - `pace` (`relaxed`, `normal`, `brisk`) scales everything, cursor movement and all pauses included.
   Use it for "slower" or "faster" overall; use `pauseAfter` for "longer gaps between steps" when the
   movement itself is fine.
+- If the person says the video is slow or has long pauses, look for the causes in "Scripting a demo
+  people want to watch" (step 5) before anything else.
 - To linger at one point, insert `{"action": "wait", "ms": 2000}` after that step. Recorded plans
   already have `wait` steps with a `note` where the person paused: change their `ms` to lengthen or
   shorten those pauses; don't delete them unless asked. Waits and the start and end are the timing
   changes `captions` makes; `pauseAfter` and `pace` need a re-recording.
 
 **3. Captions and highlights.**
-- A caption is a step of its own: `{"action": "caption", "text": "Example caption"}`. It appears just
-  after the step before it and goes once the action after it is done (pointing, scrolling, waits and
-  optional steps on the way, and waiting for an answer after it, count as part of that action). `captions`
-  holds the video still for a moment if there isn't time to read it.
+- A caption is a step of its own: `{"action": "caption", "text": "Example caption"}`. It appears once
+  the step before it is done and goes once the action after it is done (pointing, scrolling, waits and
+  optional steps on the way, and waiting for an answer after it, count as part of that action). It is
+  read while that action plays, and stays up until there has been time to read it. See "Scripting a
+  demo people want to watch" for where to put captions.
 - For one caption that should stay up across several actions, add `"until": "next caption"`; it then
   stays, across page changes, until the next caption step, and `{"action": "caption", "text": null}`
   removes it.

@@ -630,6 +630,34 @@ test('a step that only looks is run again when the page moves on partway through
   } finally { server.close(); }
 });
 
+test('scrolling reaches the element, on a site with smooth scrolling, whether the plan says "to" or "target"', {timeout: 90000}, async () => {
+  const server = createServer((req, res) => {
+    res.setHeader('Content-Type', 'text/html');
+    res.end('<style>html { scroll-behavior: smooth; }</style><h1>Top</h1><div style="height:4000px"></div><p id="end">End</p>' +
+      '<div style="height:2000px"></div>');
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const cwd = join(dir, 'smooth-scroll');
+  const reached = "if (Math.abs(document.getElementById('end').getBoundingClientRect().top - innerHeight / 2) > innerHeight / 2) throw new Error('not scrolled to End: ' + scrollY)";
+  try {
+    await mkdir(cwd, {recursive: true});
+    const planPath = join(cwd, 'smooth.json');
+    await writeFile(planPath, JSON.stringify({url: `http://127.0.0.1:${server.address().port}/`, viewport: {width: 640, height: 480},
+      steps: [{action: 'scroll', target: {css: '#end'}, duration: 600}, {action: 'evaluate', js: reached},
+        {action: 'scroll', to: {role: 'heading', name: 'Top'}, duration: 600},
+        {action: 'evaluate', js: "if (scrollY > 50) throw new Error('not back at the top: ' + scrollY)"},
+        {action: 'scroll', to: {css: '#end'}, duration: 600}, {action: 'evaluate', js: reached}]}));
+    // Not spawnSync: it would stop this test's own server from answering.
+    const child = spawn(process.execPath, [join(root, 'tools/recorder/record.mjs'), 'effects', planPath, '--headless', '--rehearse'],
+      {cwd, stdio: ['ignore', 'pipe', 'pipe']});
+    let output = '';
+    child.stdout.on('data', data => { output += data; });
+    child.stderr.on('data', data => { output += data; });
+    const [code] = await once(child, 'close');
+    assert.equal(code, 0, output);
+  } finally { server.close(); }
+});
+
 test('recording works on a page that removes every listener while loading', {skip: process.platform === 'win32', timeout: 90000}, async () => {
   // document.open() removes all of the window's listeners, Stand-in's included; Stand-in puts them back.
   const run = await liveCli('relisten', `<script>
@@ -1969,6 +1997,26 @@ test('adding captions puts them, and the pauses, in the demo\'s video, without v
   assert.equal(JSON.parse(await readFile(join(demo.folder, '.video.json'), 'utf8')).captions, false);
 });
 
+test('a caption after a step appears once that step is done: after a page change, on the new page', async () => {
+  const {captionPlan, readTimeline} = await import('../record.mjs');
+  const link = {role: 'link', name: 'Pricing'}, plans = {css: '.plans'};
+  // A re-recording knows when each step was done; a recording made by hand doesn't.
+  const {steps: recorded, edited} = readTimeline({moments: [[1, 'goto', 3.6], [4, 'scroll', plans, 5.2], [6, 'click', link], [9, 'highlight', plans, 11.5]]});
+  assert.equal(edited, false);
+  assert.deepEqual(recorded, [{at: 1, action: 'goto', done: 3.6}, {at: 4, action: 'scroll', target: plans, done: 5.2},
+    {at: 6, action: 'click', target: link}, {at: 9, action: 'highlight', target: plans, done: 11.5}]);
+  const steps = [{action: 'goto', url: 'https://example.net/'}, {action: 'caption', text: 'Here are the plans'},
+    {action: 'scroll', target: plans}, {action: 'click', target: link}, {action: 'caption', text: 'The best one'},
+    {action: 'highlight', target: plans}];
+  assert.deepEqual(captionPlan({steps}, recorded).captions, [
+    // Once the new page has loaded (3.6), not as it starts loading (1); gone once the click is done
+    // (it has no time when done, so the time it happened).
+    {from: 3.6, to: 4, text: 'Here are the plans', hide: {done: 6, next: 9}},
+    // Gone a moment after the highlight is done (11.5), not as it starts (9).
+    {from: 6, to: 9, text: 'The best one', hide: {done: 11.5, next: null}}]);
+  assert.equal(readTimeline({moments: [[1, 'click', 'not a target']]}).edited, true);
+});
+
 test('adding captions finds the recorded steps in a plan that was edited, and says when there is no recording', async () => {
   const {matchTimeline, captionPlan} = await import('../record.mjs');
   const a = {role: 'link', name: 'Products'}, b = {role: 'button', name: 'Search'}, c = {label: 'Query'};
@@ -2033,7 +2081,7 @@ test('re-recording a demo updates its one video, and keeps it when the re-record
   // The demo's one video, made from the re-recording, which is kept (hidden) with its timeline.
   const video = join(folder, 'example.com-2026-11-29-06-30.mp4');
   assert.ok((await readFile(video)).includes('avcC'));
-  assert.match(await readFile(join(folder, '.timeline.json'), 'utf8'), /"source": "re-recording",\n"moments": \[\n\[\d+(\.\d+)?,"click",\{"role":"button","name":"Go"\}\]\n/);
+  assert.match(await readFile(join(folder, '.timeline.json'), 'utf8'), /"source": "re-recording",\n"moments": \[\n\[\d+(\.\d+)?,"click",\{"role":"button","name":"Go"\},\d+(\.\d+)?\]\n/);
   // Re-recording again updates the same video; captions in the plan are added to it afterwards.
   await writeFile(plan, JSON.stringify({url: page, viewport: {width: 640, height: 360}, profileDir: '../.sessions/stand-in',
     steps: [{action: 'caption', text: 'Press Go'}, ...steps]}));

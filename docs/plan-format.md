@@ -52,7 +52,7 @@ folder (`.footage.mp4`, hidden), with a `.timeline.json` file saying when each s
 draws the plan's captions on afresh each time. A plan with no captions gives the recording as it is,
 which is how captions are taken off. It doesn't open the site. From the plan it uses:
 
-- `caption` steps: shown just after the step before them, and gone a moment after the action they
+- `caption` steps: shown once the step before them is done, and gone a moment after the action they
   describe (see [Captions](#captions)). If there isn't time to read a caption before that action, the
   video holds still for a moment.
 - `wait` steps: the screen holds still for `ms` at the stillest moment between the steps around the
@@ -122,7 +122,7 @@ is still found.
 | `click` | `target`, optional `double`, `button`, `at` |
 | `type` | `target`, `text`, optional `clear`, `submit`, `delay` |
 | `press` | `key`, e.g. `Enter` |
-| `scroll` | `by`, `pages`, `to`, or `target`; optional `duration` |
+| `scroll` | `to` (scroll the page until that element is in view), `by` (pixels) or `pages`; `target` scrolls inside a scrolling list or panel (an element that doesn't scroll is scrolled to, as with `to`); optional `duration` |
 | `drag` | `target`, `to`, optional `duration` |
 | `select` | `target`, `label` and/or `value` (tries `label`, then `value`) |
 | `check`, `uncheck`, `hover` | `target`; `hover` also accepts `ms` |
@@ -149,7 +149,9 @@ actions are approximate: review selectors, waits, navigation and session state b
 
 ### Captions
 
-A caption describes the action after it, and goes once that action is done. Pointing (`hover`),
+A caption describes the action after it. It appears once the step before it is done (so a caption
+after a `goto` shows on the new page), is read while its action plays, and goes once that action is
+done and there has been time to read it. Pointing (`hover`),
 `scroll`, `move`, `wait` and optional steps on the way count as part of the action, and so do
 `waitFor` and `waitForStable` after it, so a caption before a question stays up while the answer
 appears. A caption followed by another caption, or with nothing after it, stays until the next caption

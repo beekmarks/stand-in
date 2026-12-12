@@ -442,6 +442,13 @@ test('a demo can be named: the sidebar shows the name, and its video is named af
   assert.equal(renameDemo(planPath, ''), path.join(folder, `${name}.mp4`));
   assert.equal(JSON.parse(fs.readFileSync(planPath, 'utf8')).title, undefined);
   assert.ok(fs.existsSync(path.join(folder, `${name}.mp4`)));
+  // A folder named by hand, with no date: the video is just the name, not the folder's name and the name.
+  const own = path.join(dir, 'stand-in', 'launch-video');
+  fs.mkdirSync(own);
+  fs.writeFileSync(path.join(own, 'launch-video-plan.json'), JSON.stringify({url: 'https://www.example.net/', steps: []}));
+  fs.writeFileSync(path.join(own, 'launch-video.mp4'), 'video');
+  assert.equal(renameDemo(path.join(own, 'launch-video-plan.json'), 'Launch video'), path.join(own, 'launch-video.mp4'));
+  assert.equal(renameDemo(path.join(own, 'launch-video-plan.json'), 'Spring launch'), path.join(own, 'spring-launch.mp4'));
   // The menu offers it on demos with a plan.
   const pkg = require('../package.json');
   assert.ok(pkg.contributes.menus['view/item/context'].some(m => m.command === 'standIn.rename' && /demo planned/.test(m.when)));

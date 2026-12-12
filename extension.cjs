@@ -137,7 +137,9 @@ function renameDemo(planPath, title) {
   try { state = JSON.parse(fs.readFileSync(stateFile, 'utf8')) ?? {}; } catch {}
   const current = path.join(folder, typeof state.file === 'string' ? path.basename(state.file) : `${name}.mp4`);
   const named = slug(title);
-  const video = path.join(folder, `${named ? `${DATED.exec(name)?.[1] ?? name}-${named}` : name}.mp4`);
+  // As the recorder names it: a folder named by hand, with no date, gives just the name.
+  const site = DATED.exec(name)?.[1];
+  const video = path.join(folder, `${!named ? name : site ? `${site}-${named}` : named}.mp4`);
   if (!fs.existsSync(current)) return null;
   if (current !== video) {
     if (fs.existsSync(video)) throw new Error(`there is already a video called ${path.basename(video)} in this demo`);

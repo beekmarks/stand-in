@@ -1392,8 +1392,16 @@ class Actor {
 
   async scroll(step, timeout) {
     const ms = (step.duration ?? 900) * this.k;
-    if (step.to) {
-      const loc = this.locator(step.to).first();
+    // "target" scrolls inside that element (a list or a panel). An element that doesn't scroll is scrolled
+    // to instead, as with "to": that is what a plan means by it.
+    let to = step.to;
+    if (!to && step.target && step.by == null && step.pages == null) {
+      const loc = this.locator(step.target).first();
+      await loc.waitFor({state: 'attached', timeout});
+      if (!await loc.evaluate(el => /(auto|scroll)/.test(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight)) to = step.target;
+    }
+    if (to) {
+      const loc = this.locator(to).first();
       await loc.waitFor({state: 'attached', timeout});
       // Our own eased scroll (so `duration` is honoured), clearing any sticky/fixed header for block:start.
       await loc.evaluate((el, {block, ms}) => {
@@ -1418,7 +1426,7 @@ class Actor {
           const t0 = performance.now();
           const tick = now => {
             const t = Math.min(1, (now - t0) / ms), e = t < .5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2;
-            sc.scrollTop = start + by * e;
+            sc.scrollTo({top: start + by * e, behavior: 'instant'}); // not slowed by the site's smooth scrolling
             t < 1 ? requestAnimationFrame(tick) : res();
           };
           requestAnimationFrame(tick);
@@ -1433,7 +1441,7 @@ class Actor {
       const start = sc.scrollTop, t0 = performance.now();
       const tick = now => {
         const t = Math.min(1, (now - t0) / ms), e = t < .5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2;
-        sc.scrollTop = start + by * e;
+        sc.scrollTo({top: start + by * e, behavior: 'instant'});
         t < 1 ? requestAnimationFrame(tick) : res();
       };
       requestAnimationFrame(tick);
@@ -1838,10 +1846,11 @@ const FOOTAGE = '.footage.mp4', TIMELINE = '.timeline.json', VIDEO_STATE = '.vid
 const siteOf = name => /^(.+?)-\d{4}-\d\d-\d\d-\d\d-\d\d/.exec(name)?.[1] ?? name;
 const slug = text => String(text ?? '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
   .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60).replace(/-+$/, '');
-// The video's file name: the demo's name, or the site and the name you gave it.
+// The video's file name: the demo's name, or the site and the name you gave it. A folder named by hand,
+// with no date, already says what the demo is: its video is just the name you gave it.
 function videoFile(planPath, title) {
-  const name = demoName(planPath), named = slug(title);
-  return join(dirname(planPath), `${named ? `${siteOf(name)}-${named}` : name}.mp4`);
+  const name = demoName(planPath), named = slug(title), site = siteOf(name);
+  return join(dirname(planPath), `${!named ? name : site === name ? named : `${site}-${named}`}.mp4`);
 }
 // A copy that costs no space where the disk allows it (APFS on a Mac).
 const cloneFile = (from, to) => copyFile(from, to, fsConstants.COPYFILE_FICLONE);
@@ -2754,13 +2763,15 @@ async function frameChain(frame) {
 // ------------------------------------------------------------------------------------------
 // A moment in the recording, moved to where it is once the stretches in `cuts` are taken out.
 const afterCuts = (t, cuts) => t - cuts.reduce((sum, [from, to]) => sum + Math.max(0, Math.min(t, to) - from), 0);
-// Each moment is [seconds into the video, action, target], one per line, so it doesn't read like a plan.
+// Each moment is [seconds into the video, action, target, seconds when it was done], one per line, so it
+// doesn't read like a plan. The target and the time it was done are left out when there are none.
 // `source`: "recording" (you, by hand: its pauses can be changed) or "re-recording" (already paced).
 async function saveTimeline(planPath, videoPath, timeline, cuts = [], source = 'recording') {
   const file = join(dirname(planPath), TIMELINE);
   const plan = relative(dirname(file), planPath).split('\\').join('/');
   const moments = timeline.filter(step => !UNTIMED.has(step.action)).map(step => [
-    step.at == null ? null : Math.round(afterCuts(step.at, cuts) * 1000) / 1000, step.action, ...(step.target ? [step.target] : [])]);
+    step.at == null ? null : Math.round(afterCuts(step.at, cuts) * 1000) / 1000, step.action, ...(step.target ? [step.target] : []),
+    ...(step.done != null ? [Math.round(afterCuts(step.done, cuts) * 1000) / 1000] : [])]);
   const text = '{\n' +
     `"DO NOT EDIT": ${JSON.stringify(`Stand-in uses this file to add captions to the video. Put captions and pauses in the plan instead: ${plan}`)},\n` +
     `"plan": ${JSON.stringify(plan)},\n"video": ${JSON.stringify(relative(dirname(file), videoPath).split('\\').join('/'))},\n` +
@@ -2775,10 +2786,16 @@ function readTimeline(data) {
   let edited = false;
   if (Array.isArray(data?.moments)) {
     for (const m of data.moments) {
-      if (Array.isArray(m) && (m[0] === null || typeof m[0] === 'number') && typeof m[1] === 'string' && m.length <= 3 &&
-        !UNTIMED.has(m[1]) && !(m.length === 3 && (typeof m[2] !== 'object' || m[2] === null)))
-        steps.push({at: m[0], action: m[1], ...(m.length === 3 ? {target: m[2]} : {})});
-      else edited = true;
+      if (Array.isArray(m) && (m[0] === null || typeof m[0] === 'number') && typeof m[1] === 'string' && !UNTIMED.has(m[1])) {
+        const rest = m.slice(2);
+        const target = rest[0] && typeof rest[0] === 'object' && !Array.isArray(rest[0]) ? rest.shift() : undefined;
+        const done = typeof rest[0] === 'number' ? rest.shift() : undefined;
+        if (!rest.length) {
+          steps.push({at: m[0], action: m[1], ...(target ? {target} : {}), ...(done != null ? {done} : {})});
+          continue;
+        }
+      }
+      edited = true;
     }
   } else edited = true;
   return {steps, edited, source: data?.source === 're-recording' ? 're-recording' : 'recording'};
@@ -2810,15 +2827,19 @@ function captionEnds(steps) {
 function matchTimeline(steps, recorded) {
   const timed = recorded.filter(r => r.at != null && !UNTIMED.has(r.action));
   const key = s => JSON.stringify([s.action, s.target ?? null]);
-  const times = [];
+  // `times.done`: when each one was done, where the recording knows (re-recordings do).
+  const times = [], done = [];
+  Object.defineProperty(times, 'done', {value: done});
   let j = 0, last = -Infinity;
   for (const step of steps) {
+    done.push(null);
     if (UNTIMED.has(step.action)) { times.push(null); continue; }
     let k = -1;
     for (let i = j; i < Math.min(timed.length, j + 8) && k < 0; i++) if (key(timed[i]) === key(step)) k = i;
     for (let i = j; i < Math.min(timed.length, j + 2) && k < 0; i++) if (timed[i].action === step.action) k = i;
     if (k < 0 || timed[k].at < last) { times.push(null); continue; }
     times.push(timed[k].at);
+    done[done.length - 1] = timed[k].done ?? null;
     last = timed[k].at;
     j = k + 1;
   }
@@ -2830,16 +2851,19 @@ function captionPlan(plan, recorded) {
   const times = matchTimeline(steps, recorded);
   const before = i => { for (let k = i - 1; k >= 0; k--) if (times[k] != null) return times[k]; return null; };
   const after = i => { for (let k = i + 1; k < steps.length; k++) if (times[k] != null) return times[k]; return null; };
+  // When a step was done: a caption after a page change appears on the new page, not the old one.
+  const doneAt = k => times.done[k] ?? times[k];
+  const doneBefore = i => { for (let k = i - 1; k >= 0; k--) if (times[k] != null) return doneAt(k); return null; };
   const waits = [], captions = [], unmatched = {};
   const ends = captionEnds(steps);
   steps.forEach((step, i) => {
     if (step.action === 'wait') waits.push({from: before(i), to: after(i), ms: Math.max(0, +step.ms || 0)});
     else if (step.action === 'caption') {
-      const caption = {from: before(i), to: after(i), text: step.text ? String(step.text) : null};
+      const caption = {from: doneBefore(i), to: after(i), text: step.text ? String(step.text) : null};
       // When it goes: a moment after the action it describes, or, when that is waiting for something
       // (an answer to appear), just before the next step.
       const k = ends.get(i);
-      if (k != null) caption.hide = {done: /^waitFor/.test(steps[k].action) ? null : (times[k] ?? before(k + 1)), next: after(k)};
+      if (k != null) caption.hide = {done: /^waitFor/.test(steps[k].action) ? null : times[k] != null ? doneAt(k) : before(k + 1), next: after(k)};
       captions.push(caption);
     }
     else if (times[i] == null) unmatched[step.action] = (unmatched[step.action] ?? 0) + 1;
@@ -3001,8 +3025,11 @@ async function captionVideo({chromium, chromePath, input: inFile, output: outFil
         // As when re-recording: a caption appears just after the step before it, and is taken away a moment
         // after that step (but before the next one).
         const from = c.from == null ? 0 : out(c.from) + 0.3, to = out(c.to) ?? total;
-        const at = c.text ? from : Math.max(from, Math.min(from + 0.7, to - 0.3));
         const prev = shownCaptions.at(-1);
+        let at = c.text ? from : Math.max(from, Math.min(from + 0.7, to - 0.3));
+        // Nothing recorded between this caption and the one before (only a wait, say): the one before
+        // stayed up until it had been read, as it did when re-recording.
+        if (prev && prev.start >= from - 0.05) at = Math.max(at, Math.min(prev.start + reading(prev.text), to - 0.3));
         if (prev && prev.end > at) prev.end = Math.max(prev.start, at);
         if (!c.text) continue;
         let gone = Infinity;
@@ -3488,6 +3515,16 @@ Press Shift twice, quickly, in the page to start and stop recording, or press En
     try {
       const ends = captionEnds(plan.steps);
       let captionEnd = null;
+      // Captions are read while their action plays, as in a narrated demo: a caption gets a moment to be
+      // noticed before its action starts, and stays until it has been up long enough to read.
+      let reading = null;
+      const readingMs = text => Math.min(5000, Math.max(2000, 1200 + text.length * 1000 / 15));
+      const CAPTION_LEAD_MS = 900;
+      const finishReading = async () => {
+        const left = reading ? reading.ms - (Date.now() - reading.at) : 0;
+        reading = null;
+        if (left > 0 && recording) await actor.wait(left);
+      };
       for (const [index, step] of plan.steps.entries()) {
         if (step.action === 'caption') captionEnd = ends.get(index) ?? null;
         const what = describeStep(step);
@@ -3496,14 +3533,17 @@ Press Shift twice, quickly, in the page to start and stop recording, or press En
         const timeout = step.timeout ?? plan.timeout;
         try {
           await Promise.race([crash, (async () => {
+            if (step.action === 'caption') await finishReading(); // the caption before it, still on screen
             const began = Date.now();
+            if (step.action === 'caption' && step.text) reading = {at: began, ms: readingMs(step.text)};
             if (single && recording && step.action === 'caption') {
-              // Drawn afterwards, so they can be changed without re-recording; time to read it is kept.
-              if (step.text) await actor.wait(Math.min(5000, Math.max(2000, 1200 + step.text.length * 1000 / 15)));
+              // Drawn afterwards, so they can be changed without re-recording.
+              if (step.text) await actor.wait(CAPTION_LEAD_MS);
               return;
             }
+            let moment = null;
             if (recording && !UNTIMED.has(step.action))
-              moments.push({at: (began - recording.startedAt) / 1000, action: step.action, ...(step.target ? {target: step.target} : {})});
+              moments.push(moment = {at: (began - recording.startedAt) / 1000, action: step.action, ...(step.target ? {target: step.target} : {})});
             try { await actor.run(step, timeout); } catch (error) {
               // The page went on to a new one partway through (a search that loads its results late, say).
               // A step that only looks or moves can simply run again on the new page.
@@ -3515,7 +3555,12 @@ Press Shift twice, quickly, in the page to start and stop recording, or press En
             if (step.action === 'waitForStable' && step.around && step.requireChange !== false && actor.lastWait?.warning)
               throw new AssistantResponseError(actor.lastWait.warning);
             await actor.settle(began);
-            await actor.wait(step.pauseAfter ?? plan.pauseAfter ?? actor.defaultPauseAfter(step));
+            // The caption's action is done: it stays until it has been read.
+            if (index === captionEnd) await finishReading();
+            // When it was done (a new page loaded, a scroll finished), so a caption after it appears then.
+            if (moment) moment.done = (Date.now() - recording.startedAt) / 1000;
+            await actor.wait(step.action === 'caption' && step.text ? CAPTION_LEAD_MS
+              : step.pauseAfter ?? plan.pauseAfter ?? actor.defaultPauseAfter(step));
             // The caption's action is done.
             if (index === captionEnd) { captionEnd = null; await actor.hideCaption(); }
           })()]);
@@ -3525,7 +3570,7 @@ Press Shift twice, quickly, in the page to start and stop recording, or press En
           if (step.optional) {
             if (moments.at(-1)?.action === step.action && moments.at(-1)?.target === step.target) moments.pop();
             log(`${' '.repeat(width * 2 + 3)}skipped (optional): ${why}`);
-            if (index === captionEnd) { captionEnd = null; await actor.hideCaption(); }
+            if (index === captionEnd) { captionEnd = null; await finishReading(); await actor.hideCaption(); }
             continue;
           }
           const location = shown(planPath);
@@ -3540,6 +3585,8 @@ Press Shift twice, quickly, in the page to start and stop recording, or press En
             '  or add "optional": true to skip it when it is missing. Try it without recording: add --rehearse.');
         }
       }
+      // The last caption is read before the tail starts.
+      if (recording) await Promise.race([crash, finishReading()]);
       if (recording) await Promise.race([crash, page.waitForTimeout(plan.tailMs)]);
     } catch (error) {
       await sleep(300); // a crash is reported just after the error it causes
