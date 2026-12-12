@@ -9,9 +9,17 @@ Use the same recorder and plan format as the person. The bundled
 [recorder](../../../tools/recorder/record.mjs) and [plan reference](../../../docs/plan-format.md) are
 relative to this skill file, not to the person's workspace. Resolve the recorder's absolute path and run
 `node "<absolute recorder path>" ...` with the person's chosen output folder as the working directory.
+If the recorder isn't there (for example, this file was copied without the rest of its folder), ask the
+person where Stand-in is: the `stand-in` folder from the Stand-in skill ZIP (the recorder is
+`recorder/record.mjs` inside it) or a copy of the Stand-in repository (`tools/recorder/record.mjs`).
+Don't search their computer for it.
 The installed extension includes its dependencies; do not install packages into its directory. In a source
 checkout, if dependencies are missing, run `npm ci` in `tools/recorder`. Node.js 22+ and Chrome 153+
 are required. Do not write custom browser scripts or edit recorder internals when making a demo.
+
+This skill is written for VS Code with the Stand-in extension. In another editor or agent, the sidebar,
+the Settings panel and the buttons it mentions aren't there: use the recorder commands named beside them,
+and don't point the person to them.
 
 ## Choose the workflow
 
@@ -204,7 +212,7 @@ with spaces written as `%20`, for example
 [example.net-2026-11-29-09-41.mp4](file:///Users/me/Movies/stand-in/example.net-2026-11-29-09-41/example.net-2026-11-29-09-41.mp4).
 Say what changed in it (captions added or taken off, re-recorded with effects). With the Stand-in
 extension, it also opens in VS Code by itself and is selected under its demo in the Stand-in sidebar
-(the Stand-in icon on the left of VS Code). Do this every time, and if a re-recording failed, say that
+(the Stand-in icon on the left of VS Code); elsewhere, the person opens it from your link. Do this every time, and if a re-recording failed, say that
 the video was left as it was.
 
 ## When something doesn't work

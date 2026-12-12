@@ -377,6 +377,33 @@ showing Chrome (for scripts, or to keep using your computer meanwhile), `--av1` 
 AV1 video instead of converting it, and `--debug` shows technical details. `--help` lists every
 option.
 
+## Other editors and agents
+
+Stand-in is made for VS Code, and that's where it works best: the sidebar, the Settings panel, and
+videos that open as soon as they're ready all come with the extension. If you work in another editor
+or with another coding agent, you can still make demos by asking that agent, with the Stand-in skill.
+
+Download the Stand-in skill ZIP from the [Releases page](https://github.com/beekmarks/stand-in/releases)
+and extract it. Copy its whole `stand-in` folder, which holds the recorder too, into your agent's skills
+folder:
+
+| Agent | Skills folder in a project | Skills folder for all your projects |
+|---|---|---|
+| Claude Code | `.claude/skills/` | `~/.claude/skills/` |
+| Google Antigravity | `.agents/skills/` | `~/.gemini/config/skills/` |
+| Junie (JetBrains IDEs and Junie CLI) | `.junie/skills/` | |
+| GitHub Copilot in JetBrains IDEs | `.github/skills/` | `~/.copilot/skills/` |
+| JetBrains Air (all its agents) | `.agents/skills/` | |
+
+For Copilot in JetBrains IDEs, also turn on skills in **Settings > GitHub Copilot > Chat > Agent**.
+You'll need Node.js 22 or newer and Chrome 153 or newer. Then ask the agent as you would Copilot:
+*"Use Stand-in to record a demo of localhost:3000 and add captions."*
+
+Without the extension there's no sidebar or Settings panel: your demos are saved in `stand-in/` in the
+folder you're working in, you open the video yourself, and you change a demo's settings in its plan or
+by asking the agent. Where each agent looks for skills can change, so if Stand-in doesn't show up,
+check your agent's documentation.
+
 ## Need help?
 
 [Troubleshooting](docs/recipes.md) covers starting and stopping, finding videos, playback, re-recording failures and
