@@ -74,33 +74,41 @@ script, get their approval, then make it. Follow "Scripting a demo: the Stand-in
 2. **Look.** Use read-only browser inspection to see the sites: find the payoff (the result or screen
    worth seeing) and the path to it. Don't submit forms or change anything. If a site won't show you what
    the person described, follow "Two tries, then ask".
-3. **Propose the script, in full, in your reply.** Fill in the Stand-in Cut, about 5 to 7 beats, under a
-   minute. Write the whole script in the same chat message that asks for approval, so the person can
-   read it before they answer: not only in a file, a plan or a tool call, and not as a summary ("a
-   seven-beat script about pricing"). Use this form:
+3. **Write the script to a file, for the person to read.** Fill in the Stand-in Cut, about 5 to 7
+   beats, under a minute, and save it as `<demo>-script.md` in a new demo folder, named as in
+   "Assistant-directed recording" (such as
+   `stand-in/example.net-2026-12-13-05-50/example.net-2026-12-13-05-50-script.md`); the plan goes in the
+   same folder later. Write the file before you ask anything: a script that exists only in your reply
+   can get lost, so the file is what the person reviews. In VS Code, Stand-in opens it in a tab of its
+   own as soon as it's saved, and lists it in the sidebar under the demo; elsewhere, give the person its
+   path. Use this form:
 
-   > **Script: Spring launch** (about 45 seconds, for the sales team)
-   >
-   > 1. "Here's a sales report, built in seconds." *example.net/reports: the finished report*
-   > 2. "Until now, it took a morning of spreadsheets." *same page*
-   > 3. "Now you just pick the quarter." *example.net/reports: open the Quarter menu, choose Q2*
-   > 4. …
-   > 7. "Try it at example.net/reports." *the report, at the top*
+   ```markdown
+   # Script: Spring launch
 
-   Each line: the caption in quotes, then the site and page it's on and what happens there. Then ask
-   the person to approve it or say what to change, and how they'd like to record it: you perform it, or
-   they do it by hand following the script. If you ask with a question tool, put the script in your
-   message first: the tool may show only the question. When they ask for changes, show the whole
-   revised script again before asking again. Don't record anything until they've said to.
-4. **Scout.** Write the plan (a demo folder named after the first site, as in "Assistant-directed
-   recording"), with a `goto` for each new site, captions where the script puts them, and steps that
-   show each beat. Run it with `--rehearse` and fix what fails, at most twice for any one step (see "Two
+   About 45 seconds, for the sales team. After watching, they should try the new report.
+
+   1. "Here's a sales report, built in seconds." *example.net/reports: the finished report*
+   2. "Until now, it took a morning of spreadsheets." *same page*
+   3. "Now you just pick the quarter." *example.net/reports: open the Quarter menu, choose Q2*
+   4. …
+   7. "Try it at example.net/reports." *the report, at the top*
+   ```
+
+   Each line: the caption in quotes, then the site and page it's on and what happens there. Then, in
+   chat, say the script is open in its own tab (or give its path), and ask the person to approve it or
+   say what to change, and how they'd like to record it: you perform it, or they do it by hand
+   following the script. When they ask for changes, change that same file, so it opens again with the
+   new version, and ask again. Don't record anything until they've said to.
+4. **Scout.** Write the plan in the script's folder (`<demo>-plan.json` beside `<demo>-script.md`),
+   with a `goto` for each new site, captions where the script puts them, and steps that show each beat. Run it with `--rehearse` and fix what fails, at most twice for any one step (see "Two
    tries, then ask"). If a site shows a security check or needs a sign-in, tell the person straight away
    and offer a way through: they sign in during a short recording of their own first, they record the
    demo by hand following the script, or the story moves that beat to another page or site.
 5. **Record.** If you perform it, record with `effects` and check it as step 8 of the Stand-in Cut
-   section says. If they record by hand, use "Manual recording", give them the script to follow, and
-   afterwards put each caption before the step that shows it in their plan and run `captions`.
+   section says. If they record by hand, use "Manual recording" into this demo (so the video lands
+   beside its script), give them the script to follow, and afterwards put each caption before the step
+   that shows it in their plan and run `captions`.
 6. **Hand it over.** Name the demo after the story with `rename` (such as "Spring launch"), link the
    video, and give its length, the beats as the person will see them, and any editor's notes, with what
    you'd do about them.
@@ -143,7 +151,8 @@ script, get their approval, then make it. Follow "Scripting a demo: the Stand-in
 ## Manual recording
 
 1. Use the **Stand-in: Record Website** command, or run `node "<absolute recorder path>" <url>` in the
-   chosen output folder.
+   chosen output folder. For a demo being planned (its folder has its script and nothing recorded
+   yet), record into it: **Record** on that demo in the sidebar, or add `--demo <demo folder name>`.
 2. The person prepares the page and signs in if needed. Tell them to click the page and press
    **Shift twice**, quickly, to start, then Shift twice again to stop and save. If that
    does nothing, they can press Enter in the recorder's terminal instead, once to start and once to stop
@@ -155,7 +164,8 @@ script, get their approval, then make it. Follow "Scripting a demo: the Stand-in
    on. The video captures everything visible in the
    tab; plans and the saved browser session may also contain sensitive information. Advise review before
    sharing, and use of video editing software for cleanup.
-4. To add captions or change pauses in a recorded video, edit the plan (see "Changing an existing plan")
+4. To add captions or change pauses in a recorded video, edit the plan (see "Changing an existing plan";
+   captions go through the demo's script first, as "The demo's script" says)
    and run `node "<absolute recorder path>" captions <plan.json>` (**Add Captions** in VS Code). It works
    from the recording Stand-in keeps, without opening the site, so it needs no approval and can't be
    stopped by the site. It updates the demo's video. To take captions off, remove the caption steps from
@@ -186,10 +196,33 @@ you to, and then move whole demo folders to the Trash rather than deleting them 
 never delete a demo's plan or its hidden files (`.footage.mp4`, `.timeline.json`, `.video.json`) on
 their own. Never make copies or versions of a demo's video: Stand-in keeps one per demo.
 
+## The demo's script
+
+A demo's story lives in one file, its script: `<demo>-script.md` in the demo's folder, beside its plan,
+in the form shown in "Planning a demo from zero" (step 3). However the demo started (planned from zero,
+recorded by the person, or Stand-in's Add Captions or editor's notes), whenever you write or change its
+captions, the script comes first and the plan second:
+
+- **No script yet** (a demo the person recorded themselves): write it before you change the plan, from
+  the plan's captions if it has some, or with the story you propose.
+- **A script already there:** read it with the plan. The plan is what gets recorded, but where the two
+  differ, the one changed last is most likely what the person meant: if they changed the plan's
+  captions, bring the script in line with the plan; if they rewrote the script, make the plan's captions
+  match it and update the video. Say which you did. When you can't tell, ask.
+- **New captions or a new story:** write the script, say it's open in its own tab (elsewhere, give its
+  path), and ask the person to approve it before you change the plan. When they gave you the exact words
+  ("make the second caption 'Compare plans side by side'"), change both without asking.
+- A demo without captions, and no request for any, doesn't need a script.
+
+Keep each caption in quotes at the start of its numbered line: Stand-in compares those with the plan's
+captions. In VS Code, it opens a script in a tab whenever you write or change it, lists it under the
+demo in the sidebar, and marks it "doesn't match the plan" when the two differ. A request that says the
+script and plan don't match comes from there, and says which the person changed last.
+
 ## Scripting a demo: the Stand-in Cut
 
 Whenever you write a plan's captions and highlights, or add steps to tell a story rather than replay
-what the person did, write the script first and the JSON second, following the Stand-in Cut, Stand-in's
+what the person did, write the demo's script first (see "The demo's script") and the JSON second, following the Stand-in Cut, Stand-in's
 outline for a short demo worth watching: here's the payoff, here's how, here's what's next. Call it by
 that name when you explain a suggestion ("The Stand-in Cut opens on the payoff"). A demo is a short story
 told with captions; every step either shows what the caption on screen says or gets the viewer to it. What
@@ -273,7 +306,7 @@ the plan's `keepAsIs`.
 People most often ask to change five things: the start, the timing, captions, the cursor and clicks,
 and the video's size. Do these by editing the demo's plan (`stand-in/<demo>/<demo>-plan.json`), not by
 recording again. Read the whole
-plan first. Keep its existing steps, targets, `url` and `profileDir`, and change only what was asked.
+plan first, and the demo's script if it has one (see "The demo's script" for captions). Keep its existing steps, targets, `url` and `profileDir`, and change only what was asked.
 When the person names no plan, use the newest demo folder in `stand-in/` and say which you chose. A
 request may name the demo's plan directly (`plan: stand-in/<demo>/<demo>-plan.json`, with its name or
 site and time, as the sidebar's **Ask Copilot** button writes it): use that plan. A demo the person

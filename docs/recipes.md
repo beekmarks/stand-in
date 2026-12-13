@@ -101,8 +101,9 @@ lightbulb at the top of the Stand-in sidebar, or **Stand-in: Plan a Demo** in th
 **With Copilot,** it starts a conversation that goes from idea to video:
 
 1. Copilot asks who the video is for, what they should do after watching, and which sites it uses.
-2. It looks at the sites and proposes a script, following [the Stand-in Cut](the-stand-in-cut.md): a
-   caption for each beat, and the page that shows it. You approve it or change it. Nothing is recorded
+2. It looks at the sites and writes a script, following [the Stand-in Cut](the-stand-in-cut.md): a
+   caption for each beat, and the page that shows it. The script opens in a tab of its own, and stays
+   under the demo in the sidebar. You approve it or tell Copilot what to change. Nothing is recorded
    until you say so.
 3. It tries the script out without recording, to check every site lets it through. Many sites behave
    differently when a program drives the browser, so if a step still won't work after a second try,
@@ -111,10 +112,15 @@ lightbulb at the top of the Stand-in sidebar, or **Stand-in: Plan a Demo** in th
 4. It records the demo, or you do, following the script. Then you get the video, its length, and any
    editor's notes.
 
-**Without Copilot,** **Plan a Demo** opens a script to fill in: the Stand-in Cut's blanks, and space for
-the sites you'll use. Fill it in, record a short demo of each site first if it's new to you, then record
-the real one by hand, following the script. Afterwards, open the plan and put each line of the script
-before the step that shows it, as a caption, and choose **Add Captions**.
+**Without Copilot,** **Plan a Demo** asks for the website the demo starts on, then starts the demo with
+a script to fill in: the Stand-in Cut's blanks, and space for the sites you'll use. It's listed in the
+sidebar under the new demo. Fill it in and save it, record a short demo of each site first if it's new
+to you, then choose **Record** on the new demo and record the real one, following the script. The video
+and plan go beside the script. Afterwards, open the plan and put each line of the script before the
+step that shows it, as a caption, and choose **Add Captions**.
+
+**Already recorded it yourself?** When you ask Copilot for captions, it writes the demo's script first,
+so every demo with a story has one, however it started.
 
 A story can move between sites. While recording, type the next site's address in Chrome's address bar,
 and the plan records going there, so the demo can be re-recorded too. To see a finished three-site script, open `examples/stand-in-by-stand-in.json`

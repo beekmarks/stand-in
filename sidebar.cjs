@@ -153,7 +153,9 @@ function readDemos(home, now = new Date()) {
     const name = entry.name;
     const plan = files.includes(`${name}-plan.json`) ? path.join(folder, `${name}-plan.json`) : null;
     const video = demoVideo(folder, name, files);
-    if (!plan && !video) continue;
+    // A demo being planned has its script first: stand-in/<demo>/<demo>-script.md.
+    const script = files.includes(`${name}-script.md`) ? path.join(folder, `${name}-script.md`) : null;
+    if (!plan && !video && !script) continue;
     const parsed = DEMO_NAME.exec(name);
     let date;
     if (parsed) {
@@ -164,7 +166,7 @@ function readDemos(home, now = new Date()) {
     }
     const title = plan ? planTitle(plan) : '';
     demos.push({
-      name, folder, plan, video, date, title,
+      name, folder, plan, video, script, date, title,
       site: parsed ? parsed[1] : name,
       when: parsed ? when(date, now) + (parsed[7] ? ` (${parsed[7]})` : '') : '',
       captionable: !!plan && files.includes('.timeline.json'),
@@ -203,11 +205,14 @@ function createSidebar(vscode, {homes, onRefresh = () => {}, onNewVideo = () => 
       command: {command: 'standIn.openVideo', title: 'Play Video', arguments: [{path: video.file}]},
     })];
   };
+  // A demo being planned: its script, and nothing recorded yet.
+  const scripted = demo => !!demo.script && !demo.plan && !demo.video;
   const demoItem = (demo, first) => item(demo.title || demo.site, {
     kind: 'demo', demo, path: demo.plan ?? demo.video?.file, planPath: demo.plan,
     description: demo.title ? [demo.site, demo.when].filter(Boolean).join(' · ') : demo.when,
-    tooltip: `${demo.folder}${demo.title ? '' : '\nRename it to give it a name of your own.'}`, iconPath: icon('device-camera-video'),
-    contextValue: demo.captionable ? 'demo planned captionable' : demo.plan ? 'demo planned' : 'demo',
+    tooltip: `${demo.folder}${scripted(demo) ? '\nBeing planned: when its script is ready, choose Record to record it here.'
+      : demo.title ? '' : '\nRename it to give it a name of your own.'}`, iconPath: icon('device-camera-video'),
+    contextValue: demo.captionable ? 'demo planned captionable' : demo.plan ? 'demo planned' : scripted(demo) ? 'demo scripted' : 'demo',
     collapsible: first ? vscode.TreeItemCollapsibleState.Expanded : vscode.TreeItemCollapsibleState.Collapsed,
     id: `demo:${demo.folder}`,
   });
@@ -236,6 +241,21 @@ function createSidebar(vscode, {homes, onRefresh = () => {}, onNewVideo = () => 
     if (element?.demo && element.kind === 'demo') {
       const {demo} = element;
       const items = videoItems(demo);
+      if (demo.script) {
+        // A script that no longer matches the plan says so: the plan is what gets recorded.
+        const check = demo.plan ? scriptCheck(demo.script, demo.plan) : null;
+        const differs = check && !check.matches;
+        items.push(item('Script', {
+          kind: 'script', path: demo.script, id: `script:${demo.script}`, contextValue: differs ? 'script differs' : 'script',
+          planPath: demo.plan ?? undefined, ...(differs ? {ask: 'script', newer: check.newer} : {}),
+          description: differs ? "doesn't match the plan" : 'the story its captions tell', iconPath: icon(differs ? 'warning' : 'book'),
+          tooltip: `${demo.script}\n` + (!differs ? "The demo's script: its captions, and the page that shows each one."
+            : `${check.detail} The plan is what gets recorded. ` + (check.newer === 'script'
+              ? "The script was changed last: make the plan's captions match it, then choose Add Captions."
+              : 'The plan was changed last: make the script match it.')),
+          command: {command: 'standIn.openScript', title: 'Open Script', arguments: [{kind: 'script', path: demo.script}]},
+        }));
+      }
       if (demo.plan) items.push(item('Plan', {
         kind: 'plan', path: demo.plan, id: `plan:${demo.plan}`, contextValue: demo.captionable ? 'plan captionable' : 'plan',
         description: 'edit it, or ask Copilot', iconPath: icon('edit'),
@@ -369,4 +389,31 @@ function createSidebar(vscode, {homes, onRefresh = () => {}, onNewVideo = () => 
     dispose() { clearInterval(ticker); clearInterval(poller); clearTimeout(pending); changed.dispose?.(); }};
 }
 
-module.exports = {createSidebar, describeDemo, describeWork, statusFile, readDemos, videoLength, when, HOME};
+// Whether a demo's script and plan tell the same story: the captions on the script's numbered lines
+// (`1. "Compare plans side by side" *page: action*`) against the plan's caption steps, in order. The plan
+// is what gets recorded, so a script that has drifted from it is worth knowing about. Null when the script
+// has no captions to compare yet. `newer`: which of the two was changed last.
+function scriptCheck(scriptPath, planPath) {
+  let script, plan;
+  try { script = fs.readFileSync(scriptPath, 'utf8'); plan = JSON.parse(fs.readFileSync(planPath, 'utf8')); } catch { return null; }
+  const same = text => String(text).replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/\s+/g, ' ').trim().replace(/\.$/, '');
+  const told = [];
+  for (const line of script.split(/\r?\n/)) {
+    const caption = /^\s*\d+[.)]\s*["\u201c]([^"\u201d]+)["\u201d]/.exec(line)?.[1];
+    if (caption && !caption.includes('___')) told.push(caption.trim());   // ___: a blank still to fill in
+  }
+  if (!told.length) return null;
+  const shown = (Array.isArray(plan.steps) ? plan.steps : [])
+    .filter(step => step?.action === 'caption' && typeof step.text === 'string' && step.text.trim()).map(step => step.text.trim());
+  let newer = 'plan';
+  try { if (fs.statSync(scriptPath).mtimeMs > fs.statSync(planPath).mtimeMs) newer = 'script'; } catch {}
+  const i = told.findIndex((text, n) => n >= shown.length || same(text) !== same(shown[n]));
+  if (i < 0 && shown.length === told.length) return {matches: true, newer};
+  const detail = !shown.length ? `The plan has none of the script's ${told.length} captions yet.`
+    : i < 0 ? `The plan has a caption the script doesn't: “${shown[told.length]}”.`
+    : i >= shown.length ? `The script's caption ${i + 1}, “${told[i]}”, isn't in the plan.`
+    : `Caption ${i + 1}: the script says “${told[i]}”; the plan says “${shown[i]}”.`;
+  return {matches: false, newer, detail};
+}
+
+module.exports = {createSidebar, describeDemo, describeWork, scriptCheck, statusFile, readDemos, videoLength, when, HOME};

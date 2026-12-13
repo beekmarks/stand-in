@@ -422,7 +422,7 @@ async function demoIn(cwd) {
     footage: join(folder, '.footage.mp4'), timeline: join(folder, '.timeline.json')};
 }
 
-async function liveCli(name, html, extraArgs = [], {elsewhere = false, status, nextDemo} = {}) {
+async function liveCli(name, html, extraArgs = [], {elsewhere = false, status, nextDemo, before} = {}) {
   const server = createServer((_req, res) => { res.setHeader('Content-Type', 'text/html'); res.end(html); });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const url = `http://127.0.0.1:${server.address().port}/`;
@@ -433,6 +433,7 @@ async function liveCli(name, html, extraArgs = [], {elsewhere = false, status, n
   const cwd = join(dir, name), wrapper = join(dir, `${name}-chrome`);
   await mkdir(cwd);
   if (nextDemo) { await mkdir(join(cwd, 'stand-in'), {recursive: true}); await writeFile(join(cwd, 'stand-in', '.next-demo.json'), JSON.stringify(nextDemo)); }
+  await before?.(cwd);
   const chrome = await findChrome(process.env.CHROME_PATH);
   const quoted = `'${chrome.replaceAll("'", "'\\''")}'`;
   await writeFile(wrapper, `#!/bin/sh\nexec ${quoted} --headless=new --remote-debugging-port=${port} "$@"\n`, {mode: 0o755});
@@ -498,6 +499,32 @@ test('the one-command CLI saves both files', {skip: process.platform === 'win32'
     assert.equal(plan.profileDir, '../.sessions/stand-in');
     assert.equal(plan.url, url);
     assert.ok(plan.steps.some(s => s.action === 'click' && s.target?.name === 'Click me'));
+  } finally { await run.close(); }
+});
+
+test('a demo being planned is recorded into its own folder, beside its script', {skip: process.platform === 'win32', timeout: 60000}, async () => {
+  const name = 'example.net-2026-12-13-07-30', script = '# Script: Spring launch\n\n1. "Here\'s the report." *the report*\n';
+  const run = await liveCli('planned', '<button>Report</button>', ['--demo', name], {before: async cwd => {
+    await mkdir(join(cwd, 'stand-in', name), {recursive: true});
+    await writeFile(join(cwd, 'stand-in', name, `${name}-script.md`), script);
+  }});
+  const {page, cwd} = run;
+  try {
+    await doubleShift(page);
+    await waitForLiveState(page, 'recording');
+    await page.getByRole('button', {name: 'Report'}).click();
+    await page.waitForTimeout(800);
+    await doubleShift(page);
+    const [code] = await run.exited;
+    assert.equal(code, 0, run.output);
+    const folder = join(cwd, 'stand-in', name);
+    assert.deepEqual((await readdir(join(cwd, 'stand-in'))).filter(f => !f.startsWith('.')), [name], 'no second demo folder');
+    const files = await readdir(folder);
+    for (const file of [`${name}-script.md`, `${name}-plan.json`, `${name}.mp4`]) assert.ok(files.includes(file), files.join(', '));
+    assert.equal(await readFile(join(folder, `${name}-script.md`), 'utf8'), script, 'the script is left as it was');
+    // Recorded once, it's no longer being planned: another recording starts a demo of its own.
+    const again = spawnSync(process.execPath, [join(root, 'tools/recorder/record.mjs'), run.url, '--demo', name], {cwd, encoding: 'utf8'});
+    assert.match(again.stderr, /already has a recording\. Record without --demo to start a new demo\./);
   } finally { await run.close(); }
 });
 
@@ -1720,6 +1747,10 @@ test('command-line mistakes get one plain sentence, not a stack trace', () => {
   assert.match(ftp.stderr, /http or https website address/);
   const word = spawnSync(process.execPath, [script, 'hn'], {encoding: 'utf8'});
   assert.match(word.stderr, /"hn" isn't a complete website address/);
+  const unplanned = spawnSync(process.execPath, [script, 'example.com', '--demo', 'nothing-here'], {encoding: 'utf8', cwd: dir});
+  assert.match(unplanned.stderr, /There is no demo being planned in stand-in\/nothing-here \(it would have nothing-here-script\.md\)\./);
+  const outside = spawnSync(process.execPath, [script, 'example.com', '--demo', '../elsewhere'], {encoding: 'utf8', cwd: dir});
+  assert.match(outside.stderr, /There is no demo being planned/);
   assert.doesNotMatch(ftp.stderr, /\n\s+at /);
 });
 
@@ -2054,6 +2085,21 @@ test('a caption after a step appears once that step is done: after a page change
     // Gone a moment after the highlight is done (11.5), not as it starts (9).
     {from: 6, to: 9, text: 'The best one', hide: {done: 11.5, next: null}}]);
   assert.equal(readTimeline({moments: [[1, 'click', 'not a target']]}).edited, true);
+});
+
+test('Stand-in uses the person\'s own Chrome before Beta, Dev or Canary, and says which it uses', async () => {
+  const {standardChromePaths, chromeName} = await import('../record.mjs');
+  // Websites can behave differently in Canary; it's only used when Chrome itself is too old.
+  assert.deepEqual(standardChromePaths('darwin').map(chromeName), ['Google Chrome', 'Google Chrome Beta', 'Google Chrome Dev', 'Google Chrome Canary']);
+  assert.equal(chromeName(standardChromePaths('linux')[0]), 'Google Chrome');
+  const saved = process.env.PROGRAMFILES;
+  process.env.PROGRAMFILES = '/Program Files';
+  try {
+    assert.deepEqual(standardChromePaths('win32').filter(p => p.startsWith('/Program Files')).map(chromeName),
+      ['Google Chrome', 'Google Chrome Beta', 'Google Chrome Dev', 'Google Chrome Canary']);
+  } finally {
+    if (saved === undefined) delete process.env.PROGRAMFILES; else process.env.PROGRAMFILES = saved;
+  }
 });
 
 test("editor's notes offer what would make a video better, at most three, and respect the plan's keepAsIs", async () => {

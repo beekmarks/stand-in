@@ -52,16 +52,26 @@ function chromeMajor(path) {
   const m = /(\d+)\.\d+\.\d+\.\d+/.exec(r.stdout ?? '');
   return m ? +m[1] : 0;
 }
-function standardChromePaths() {
-  if (platform() === 'darwin') {
-    return ['Google Chrome Canary', 'Google Chrome Dev', 'Google Chrome Beta', 'Google Chrome']
+// The person's own Chrome comes first: websites can behave differently in Beta, Dev or Canary, so those
+// are used only when Chrome itself is too old.
+function standardChromePaths(os = platform()) {
+  if (os === 'darwin') {
+    return ['Google Chrome', 'Google Chrome Beta', 'Google Chrome Dev', 'Google Chrome Canary']
       .map(n => `/Applications/${n}.app/Contents/MacOS/${n}`);
   }
-  if (platform() === 'win32') {
+  if (os === 'win32') {
     const roots = [process.env.LOCALAPPDATA, process.env.PROGRAMFILES, process.env['PROGRAMFILES(X86)']].filter(Boolean);
-    return roots.flatMap(r => ['Chrome SxS', 'Chrome Dev', 'Chrome Beta', 'Chrome'].map(c => join(r, 'Google', c, 'Application', 'chrome.exe')));
+    return ['Chrome', 'Chrome Beta', 'Chrome Dev', 'Chrome SxS'].flatMap(c => roots.map(r => join(r, 'Google', c, 'Application', 'chrome.exe')));
   }
-  return ['/usr/bin/google-chrome-unstable', '/usr/bin/google-chrome-beta', '/usr/bin/google-chrome', '/usr/bin/chromium'];
+  return ['/usr/bin/google-chrome-stable', '/usr/bin/google-chrome', '/usr/bin/google-chrome-beta', '/usr/bin/google-chrome-unstable', '/usr/bin/chromium'];
+}
+// What a Chrome is called, for saying which one is used: "Google Chrome", "Google Chrome Canary".
+function chromeName(path) {
+  if (/\.app[\\/]/.test(path)) return basename(path);
+  const folder = basename(dirname(dirname(path)));
+  if (/^Chrome( Beta| Dev| SxS)?$/.test(folder)) return `Google ${folder.replace('SxS', 'Canary')}`;
+  return {'google-chrome': 'Google Chrome', 'google-chrome-stable': 'Google Chrome', 'google-chrome-beta': 'Google Chrome Beta',
+    'google-chrome-unstable': 'Google Chrome Dev', chromium: 'Chromium', chrome: 'Chrome for Testing'}[basename(path)] ?? basename(path);
 }
 async function findChrome(explicit) {
   const candidates = [];
@@ -96,7 +106,10 @@ async function findChrome(explicit) {
     seen.add(c);
     const major = chromeMajor(c);
     tried.push(`${c} (M${major || '?'})`);
-    if (major >= MIN_CHROME) return c;
+    if (major >= MIN_CHROME) {
+      log(`Using ${chromeName(c)} ${major}.`);
+      return c;
+    }
     if (c === explicit) break;
   }
   if (explicit && !existsSync(explicit)) throw new UserError(`There is no Chrome at ${explicit}.`);
@@ -1779,6 +1792,17 @@ function localStamp(d = new Date()) {
 function siteName(url) {
   return url.hostname.replace(/^www\./, '').replace(/[^a-z0-9.-]+/gi, '-') || 'website';
 }
+// A demo being planned: its folder in stand-in/ has its script, and nothing recorded yet. Recording into it
+// keeps the story and the video together.
+function plannedDemo(name) {
+  const folder = resolve(HOME, name);
+  if (!name || /[\\/]/.test(name) || name.startsWith('.') || !existsSync(join(folder, `${name}-script.md`)))
+    throw new UserError(`There is no demo being planned in ${join(HOME, String(name ?? ''))} (it would have ${name}-script.md).`);
+  const files = readdirSync(folder);
+  if (files.some(f => f === `${name}-plan.json` || f === FOOTAGE || /\.mp4$/i.test(f)))
+    throw new UserError(`${join(HOME, name)} already has a recording. Record without --demo to start a new demo.`);
+  return name;
+}
 // The first name that is free in every one of `files` (functions from a base name to a path).
 function freeName(base, ...files) {
   for (let n = 1; ; n++) {
@@ -2674,16 +2698,37 @@ async function liveCapture({ctx, page, plan, planPath, profileDir, settings = {}
   // own history says how each page was reached: a new entry reached by typing (or from the address bar's
   // suggestions) is recorded as going to that page. Entries seen before are going back or forward, which
   // the page records itself.
-  const history = await page.context().newCDPSession(page).catch(() => null);
+  const connect = () => page.context().newCDPSession(page).catch(() => null);
+  let history = await connect();
   const seen = new Set();
-  const entries = async () => (await history?.send('Page.getNavigationHistory').catch(() => null)) ?? null;
+  // Chrome can drop this connection when the tab changes process (going to another site): connect again.
+  const entries = async () => {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const h = await history?.send('Page.getNavigationHistory').catch(() => null);
+      if (h || page.isClosed()) return h ?? null;
+      history?.detach().catch(() => {});
+      history = await connect();
+    }
+    return null;
+  };
   const TYPED = new Set(['typed', 'generated', 'keyword', 'keyword_generated', 'auto_bookmark']);
   page.on('framenavigated', frame => {
     if (!armed || frame !== page.mainFrame()) return;
     builder.noteNavigation(Date.now());
-    const t = Date.now();
+    const t = Date.now(), url = frame.url();
     queue = queue.then(async () => {
-      const h = await entries(), entry = h?.entries[h.currentIndex];
+      // Look for this page's own entry rather than whichever is current: the tab may have moved on (a quick
+      // click after the page loads), or Chrome may not have added the entry yet. Waiting here for it keeps the
+      // steps after it (which wait in the same queue) in the order they happened.
+      let h, entry;
+      for (let tries = 0; tries < 20; tries++) {
+        h = await entries();
+        if (!h) return;
+        entry = h.entries.findLast(e => e.url === url && !seen.has(e.id));
+        if (entry || h.entries[h.currentIndex]?.url === url) break;
+        await sleep(50);
+      }
+      entry ??= h.entries[h.currentIndex];
       if (!entry || seen.has(entry.id)) return;
       seen.add(entry.id);
       if (TYPED.has(entry.transitionType) && /^https?:/.test(entry.url)) builder.add({kind: 'address', url: entry.url, t}, null);
@@ -3383,7 +3428,7 @@ async function quickMain() {
   const {values: options, positionals} = parseArgs({allowPositionals: true, options: {
     help: {type: 'boolean', short: 'h'}, chrome: {type: 'string'}, output: {type: 'string'},
     rehearse: {type: 'boolean'}, headless: {type: 'boolean'}, 'confirm-signed-in': {type: 'boolean'},
-    av1: {type: 'boolean'}, debug: {type: 'boolean'},
+    av1: {type: 'boolean'}, debug: {type: 'boolean'}, demo: {type: 'string'},
   }});
   if (options.debug) process.env.STAND_IN_DEBUG = '1';
   if (options.help || !positionals.length) {
@@ -3399,6 +3444,7 @@ A new demo starts with the settings of the newest one, or those in stand-in/.nex
 since (the Settings panel in VS Code writes it).
 
 Options:
+  --demo NAME            Record into the demo being planned in stand-in/NAME/ (it has a script, nothing recorded yet)
   --output VIDEO.mp4     Save the video to this new file instead (captions can't be added to it later)
   --av1                  Keep Chrome's original AV1 video instead of converting it to H.264
   --confirm-signed-in    Re-record without asking first (the plan can act as you on signed-in sites)
@@ -3482,7 +3528,7 @@ Press Shift twice, quickly, in the page to start and stop recording, or press En
       throw new UserError('Enter an http or https website address without a user name or password in it.');
     if (typed !== positionals[0] && !url.hostname.includes('.') && url.hostname !== 'localhost')
       throw new UserError(`"${positionals[0]}" isn't a complete website address. Enter one such as example.com.`);
-    const name = freeName(`${siteName(url)}-${localStamp()}`, n => resolve(HOME, n));
+    const name = options.demo != null ? plannedDemo(options.demo) : freeName(`${siteName(url)}-${localStamp()}`, n => resolve(HOME, n));
     planPath = resolve(HOME, name, `${name}-plan.json`);
     if (options.output) videoPath = resolve(options.output);
     else {
@@ -3727,7 +3773,7 @@ Press Shift twice, quickly, in the page to start and stop recording, or press En
 }
 
 export {Actor, captureInit, keepEvalInit, keepInOneTab, listenersInit, normalisePlan, oneTabInit, overlayInit, findChrome, keepWholeFragments,
-  captionEnds, editorNotes, liveCapture, liveRecording, makePlayable, matchTimeline, captionPlan, nextDemoSettings, readTimeline, recordToFile,
+  captionEnds, chromeName, editorNotes, liveCapture, standardChromePaths, liveRecording, makePlayable, matchTimeline, captionPlan, nextDemoSettings, readTimeline, recordToFile,
   requireSupportedNode, saveTimeline, StepBuilder, DEMO_SETTINGS};
 
 if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href)

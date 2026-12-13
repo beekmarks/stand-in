@@ -462,6 +462,10 @@ test('a demo can be named: the sidebar shows the name, and its video is named af
   assert.deepEqual(revealed, [video]);
   // Copilot is told the name too.
   assert.match(copilotRequest(planPath, 'change'), /^\/stand-in Change my "Product Tour" demo \(example\.net, Nov 29 9:41\)/);
+  // A script that doesn't match its plan: the one changed last is what the person most likely meant.
+  assert.match(copilotRequest(planPath, 'script', undefined, ['script']),
+    /^\/stand-in The script and plan of my "Product Tour" demo .* don't match\. I changed the script last: make the plan's captions match it, then update the video\.$/);
+  assert.match(copilotRequest(planPath, 'script', undefined, ['plan']), /I changed the plan last: make the script match it\.$/);
   // An empty name takes it off.
   assert.equal(renameDemo(planPath, ''), path.join(folder, `${name}.mp4`));
   assert.equal(JSON.parse(fs.readFileSync(planPath, 'utf8')).title, undefined);
@@ -502,11 +506,55 @@ test('Plan a Demo starts from zero: a planning conversation with Copilot, or a s
   await withCopilot.commands.planDemo();
   const asked = withCopilot.commandsRun.find(([command]) => command === 'workbench.action.chat.open');
   assert.deepEqual(asked[1], {query: '/stand-in Help me plan a demo from scratch. The websites to use: ', isPartialQuery: true, mode: 'agent'});
-  const without = fixture({copilot: false});
+  // Without Copilot, the script is the first file of a new demo, named like any other: the person fills it
+  // in, and it stays with the demo (Record on that demo records into it).
+  const without = fixture({copilot: false, folders: [], input: 'www.example.com'});
   await without.commands.planDemo();
   assert.equal(without.commandsRun.find(([command]) => command === 'workbench.action.chat.open'), undefined);
-  assert.equal(without.documents.at(-1).language, 'markdown');
-  assert.match(without.documents.at(-1).content, /^# My demo script\n[\s\S]*1\. Here's ___\.[\s\S]*7\. Try it at ___\./);
+  const script = without.documents.at(-1).file;
+  const name = path.basename(path.dirname(script));
+  assert.match(name, /^example\.com-\d{4}-\d\d-\d\d-\d\d-\d\d$/);
+  assert.equal(script, path.join(videos, 'stand-in', name, `${name}-script.md`));
+  assert.match(fs.readFileSync(script, 'utf8'), /^# My demo script\n[\s\S]*1\. "Here's ___\."[\s\S]*7\. "Try it at ___\."[\s\S]*Record on this demo/);
+  assert.equal(without.memory.get('standIn.lastSite'), 'www.example.com', 'Record starts from the same site');
+  // Planned again the same minute: a demo of its own.
+  await without.commands.planDemo();
+  const second = path.basename(path.dirname(without.documents.at(-1).file));
+  assert.ok(second === `${name}-2` || second > name, second);
+});
+
+test('Record on a demo being planned records into it, beside its script', async () => {
+  const {commands, tasks, inputs} = fixture();
+  const demo = {name: 'example.com-2026-12-13-07-30', folder: '/work space/stand-in/example.com-2026-12-13-07-30',
+    script: '/work space/stand-in/example.com-2026-12-13-07-30/example.com-2026-12-13-07-30-script.md', plan: null, video: null, site: 'example.com'};
+  await commands.record({kind: 'demo', demo});
+  assert.deepEqual(tasks[0].execution.args.slice(1), ['https://example.com/', '--demo', demo.name]);
+  assert.equal(tasks[0].execution.options.env.STAND_IN_FOLDER, '/work space');
+  assert.match(inputs[0].title, /^Record example\.com$/);
+  // Once it has a recording, Record starts a new demo as usual.
+  await commands.record({kind: 'demo', demo: {...demo, plan: `${demo.folder}/x-plan.json`}});
+  assert.deepEqual(tasks[1].execution.args.slice(1), ['https://example.com/']);
+});
+
+test('Ask Copilot on a script that doesn\'t match its plan asks to bring them together', async () => {
+  const {commands, commandsRun} = fixture({});
+  await commands.askCopilot({kind: 'script', path: '/s/d/d-script.md', planPath: '/s/d/d-plan.json', ask: 'script', newer: 'script'});
+  const [, options] = commandsRun.find(([command]) => command === 'workbench.action.chat.open');
+  assert.match(options.query, /^\/stand-in The script and plan of .*d-plan\.json.* don't match\. I changed the script last/);
+  const menu = require('../package.json').contributes.menus['view/item/context']
+    .find(m => m.command === 'standIn.askCopilot' && m.when.includes("viewItem == 'script differs'"));
+  assert.ok(menu && /standIn\.copilot/.test(menu.when), 'shown only with Copilot');
+});
+
+test('Open Script shows a demo\'s script as a page to read, in a tab of its own', async () => {
+  const opened = fixture({});
+  await opened.commands.openScript({kind: 'script', path: '/s/demo/demo-script.md'});
+  const [command, uri, editor, options] = opened.commandsRun.find(([c]) => c === 'vscode.openWith');
+  assert.deepEqual([command, uri, editor, options], ['vscode.openWith', {file: '/s/demo/demo-script.md'}, 'vscode.markdown.preview.editor', {preview: false, preserveFocus: true}]);
+  // If the preview can't open, the file itself does.
+  const plain = fixture({failCommands: ['vscode.openWith', 'markdown.showPreview']});
+  await plain.commands.openScript({kind: 'script', path: '/s/demo/demo-script.md'});
+  assert.equal(plain.commandsRun.at(-1)[0], 'vscode.open');
 });
 
 test('without Copilot, Stand-in offers only what works: Settings, and adding a caption by hand', async () => {

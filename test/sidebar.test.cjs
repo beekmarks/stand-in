@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const {createSidebar, describeWork, readDemos, statusFile, videoLength, when} = require('../sidebar.cjs');
+const {createSidebar, describeWork, readDemos, scriptCheck, statusFile, videoLength, when} = require('../sidebar.cjs');
 const {createCommands} = require('../extension.cjs');
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'stand-in-sidebar-'));
@@ -88,6 +88,82 @@ test('the sidebar starts with Record, then the demos newest first; a demo has it
   assert.equal(inside.at(-1).command.command, 'standIn.openPlan');
   assert.equal(inside.at(-1).contextValue, 'plan captionable');
   assert.deepEqual(sidebar.provider.getChildren(top[2]).map(text), ['Video', 'Plan']);
+  sidebar.dispose();
+});
+
+test('a script that no longer matches its plan says so, and which changed last', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stand-in-drift-'));
+  const name = 'example.net-2026-12-13-08-30', folder = path.join(dir, name);
+  fs.mkdirSync(folder);
+  const scriptPath = path.join(folder, `${name}-script.md`), planPath = path.join(folder, `${name}-plan.json`);
+  const write = (file, content, minutesAgo) => {
+    fs.writeFileSync(file, content);
+    const t = new Date(Date.now() - minutesAgo * 60000);
+    fs.utimesSync(file, t, t);
+  };
+  const plan = (...captions) => JSON.stringify({url: 'https://example.net/', steps: captions.flatMap(caption =>
+    [{action: 'caption', text: caption}, {action: 'click', target: {text: 'Go'}}]).concat({action: 'caption', text: null})});
+  write(scriptPath, '# Script: Launch\n\nAbout 30 seconds.\n\n1. “Here’s the report.” *reports: the report*\n' +
+    '2. "Compare plans side by side" *pricing*\n', 10);
+  // Curly quotes, a closing full stop and spacing don't count as a difference.
+  write(planPath, plan("Here's the report", 'Compare plans  side by side'), 5);
+  assert.deepEqual(scriptCheck(scriptPath, planPath), {matches: true, newer: 'plan'});
+  write(planPath, plan("Here's the report", 'Compare every plan'), 5);
+  assert.deepEqual(scriptCheck(scriptPath, planPath), {matches: false, newer: 'plan',
+    detail: 'Caption 2: the script says “Compare plans side by side”; the plan says “Compare every plan”.'});
+  write(planPath, plan("Here's the report"), 15);
+  assert.deepEqual(scriptCheck(scriptPath, planPath), {matches: false, newer: 'script',
+    detail: "The script's caption 2, “Compare plans side by side”, isn't in the plan."});
+  write(planPath, plan("Here's the report", 'Compare plans side by side', 'Try it today'), 5);
+  assert.equal(scriptCheck(scriptPath, planPath).detail, "The plan has a caption the script doesn't: “Try it today”.");
+  write(planPath, plan(), 5);
+  assert.equal(scriptCheck(scriptPath, planPath).detail, "The plan has none of the script's 2 captions yet.");
+  // A template still being filled in, or a script without quoted captions, isn't compared.
+  write(scriptPath, '1. "Here\'s ___."\n2. "Then ___."\n', 1);
+  assert.equal(scriptCheck(scriptPath, planPath), null);
+  write(scriptPath, '# Notes\n\nJust some thoughts.\n', 1);
+  assert.equal(scriptCheck(scriptPath, planPath), null);
+
+  // In the sidebar: a warning, what differs, and which to change.
+  write(scriptPath, '1. "Compare plans side by side" *pricing*\n', 1);
+  write(planPath, plan('Compare every plan'), 10);
+  const sidebar = createSidebar(vscode, {homes: () => [dir]});
+  const script = sidebar.provider.getChildren(sidebar.provider.getChildren()[1]).find(i => text(i) === 'Script');
+  assert.equal(script.description, "doesn't match the plan");
+  assert.equal(script.contextValue, 'script differs');
+  assert.deepEqual([script.ask, script.newer, script.planPath], ['script', 'script', planPath]);
+  assert.match(script.tooltip, /Caption 1: the script says .*\. The plan is what gets recorded\. The script was changed last: make the plan's captions match it, then choose Add Captions\.$/);
+  // Matching again, it's the plain script entry.
+  write(planPath, plan('Compare plans side by side'), 0);
+  sidebar.refresh();
+  const again = sidebar.provider.getChildren(sidebar.provider.getChildren()[1]).find(i => text(i) === 'Script');
+  assert.deepEqual([again.description, again.contextValue], ['the story its captions tell', 'script']);
+  sidebar.dispose();
+});
+
+test('a demo being planned shows with its script before it has a plan or video, and can be recorded into', () => {
+  const planning = fs.mkdtempSync(path.join(os.tmpdir(), 'stand-in-script-'));
+  const name = 'example.net-2026-12-13-05-50', folder = path.join(planning, name);
+  fs.mkdirSync(folder);
+  fs.writeFileSync(path.join(folder, `${name}-script.md`), '# Script: Spring launch\n');
+  const [demo] = readDemos(planning, new Date(2026, 11, 13));
+  assert.deepEqual([demo.name, demo.script, demo.plan, demo.video], [name, path.join(folder, `${name}-script.md`), null, null]);
+  const sidebar = createSidebar(vscode, {homes: () => [planning]});
+  const [, item] = sidebar.provider.getChildren();
+  assert.equal(item.contextValue, 'demo scripted');
+  // Its Record button records into it (and only a demo being planned has one).
+  const menus = require('../package.json').contributes.menus['view/item/context'].filter(m => m.command === 'standIn.record');
+  assert.deepEqual(menus.map(m => m.group).sort(), ['1_make@1', 'inline@1']);
+  assert.ok(menus.every(m => m.when.endsWith("viewItem == 'demo scripted'")));
+  const [script] = sidebar.provider.getChildren(item);
+  assert.deepEqual([text(script), script.description, script.command.command, script.path],
+    ['Script', 'the story its captions tell', 'standIn.openScript', path.join(folder, `${name}-script.md`)]);
+  // Once the plan is written, both show: the script first.
+  fs.writeFileSync(path.join(folder, `${name}-plan.json`), JSON.stringify({url: 'https://example.net/', steps: []}));
+  sidebar.refresh();
+  const [, recorded] = sidebar.provider.getChildren();
+  assert.equal(recorded.contextValue, 'demo planned');
+  assert.deepEqual(sidebar.provider.getChildren(recorded).map(text), ['Script', 'Plan']);
   sidebar.dispose();
 });
 

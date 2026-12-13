@@ -329,28 +329,34 @@ function createCommands(vscode, extensionPath, {runtime = () => recorderRuntime(
     await run([action, planPath], cwd, name, chosen);
   }
 
+  // The website to record or plan, starting from the last one used.
+  async function askAddress(title, prompt) {
+    const last = memory?.get('standIn.lastSite');
+    const typed = await vscode.window.showInputBox({
+      title, prompt, placeHolder: 'example.com', ...(last ? {value: last} : {}), ignoreFocusOut: true,
+      validateInput(value) {
+        return websiteAddress(value) ? null
+          : 'Enter a website address, such as example.com or https://example.com, without a user name or password in it.';
+      },
+    });
+    const url = websiteAddress(typed);
+    if (url) await remember(memory, 'standIn.lastSite', typed.trim());
+    return url;
+  }
+
   const commands = {
-    async record() {
-      const last = memory?.get('standIn.lastSite');
-      const typed = await vscode.window.showInputBox({
-        title: 'Record a website',
-        prompt: 'Enter the website address. Chrome opens it; press Shift twice, quickly, in the page to start and stop.',
-        placeHolder: 'example.com',
-        ...(last ? {value: last} : {}),
-        ignoreFocusOut: true,
-        validateInput(value) {
-          return websiteAddress(value) ? null
-            : 'Enter a website address, such as example.com or https://example.com, without a user name or password in it.';
-        },
-      });
-      const url = websiteAddress(typed);
+    // On a demo being planned (it has a script, nothing recorded yet), Record records into that demo, so its
+    // story and its video stay together. Otherwise it starts a new demo.
+    async record(item) {
+      const planned = item?.kind === 'demo' && item.demo?.script && !item.demo.plan && !item.demo.video ? item.demo : null;
+      const url = await askAddress(planned ? `Record ${planned.title || planned.site}` : 'Record a website',
+        `Enter the website address${planned ? ' the script starts on' : ''}. Chrome opens it; press Shift twice, quickly, in the page to start and stop.`);
       if (!url) return;
-      await remember(memory, 'standIn.lastSite', typed.trim());
       const chosen = await runtimeReady();
       if (!chosen) return;
-      const cwd = await outputFolder();
+      const cwd = planned ? path.dirname(path.dirname(planned.folder)) : await outputFolder();
       if (!cwd) return;
-      await run([url], cwd, 'Record website', chosen);
+      await run(planned ? [url, '--demo', planned.name] : [url], cwd, 'Record website', chosen);
     },
     // From the sidebar these get the demo (or its plan) they were chosen on. When the plan has nothing for
     // them to add yet, they say how to add it (with Copilot, or by editing the plan) instead.
@@ -386,7 +392,10 @@ function createCommands(vscode, extensionPath, {runtime = () => recorderRuntime(
         return false;
       });
     },
-    async askCopilot(item) { await askCopilot(planOf(item), item?.ask === 'captions' ? 'captions' : 'change'); },
+    async askCopilot(item) {
+      if (item?.ask === 'script') return askCopilot(planOf(item), 'script', [item.newer === 'script' ? 'script' : 'plan']);
+      await askCopilot(planOf(item), item?.ask === 'captions' ? 'captions' : 'change');
+    },
     // Starting from zero: with Copilot, a conversation from idea to video; without it, a script to fill in.
     async planDemo() {
       if (copilot()) {
@@ -394,8 +403,21 @@ function createCommands(vscode, extensionPath, {runtime = () => recorderRuntime(
         try { return await vscode.commands.executeCommand('workbench.action.chat.open', {query, isPartialQuery: true, mode: 'agent'}); }
         catch {}
       }
-      const doc = await vscode.workspace.openTextDocument({language: 'markdown', content: DEMO_SCRIPT});
-      await vscode.window.showTextDocument(doc);
+      // Without Copilot, the script to fill in is the first file of a new demo, listed in the sidebar; Record
+      // on that demo then records into it.
+      const url = await askAddress('Plan a demo', 'Enter the website the demo starts on. Stand-in starts its script for you to fill in.');
+      if (!url) return;
+      const cwd = await outputFolder();
+      if (!cwd) return;
+      const home = path.join(cwd, HOME);
+      const base = `${new URL(url).hostname.replace(/^www\./, '').replace(/[^a-z0-9.-]+/gi, '-') || 'website'}-${stamp()}`;
+      let name = base;
+      for (let n = 2; fs.existsSync(path.join(home, name)); n++) name = `${base}-${n}`;
+      const script = path.join(home, name, `${name}-script.md`);
+      fs.mkdirSync(path.dirname(script), {recursive: true});
+      fs.writeFileSync(script, DEMO_SCRIPT);
+      refresh();
+      await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(vscode.Uri.file(script)), {preview: false});
     },
     // The Settings panel: for the demo it was chosen on, or (from the top of the sidebar) the next demo.
     async settings(item) {
@@ -446,6 +468,7 @@ function createCommands(vscode, extensionPath, {runtime = () => recorderRuntime(
     async stop(item) { item?.execution?.terminate(); },
     async showDetails(item) { await showDetails(vscode, item?.execution?.task?.name ?? ''); },
     async openPlan(item) { const plan = planOf(item); if (plan) await openPlanBeside(vscode, plan); },
+    async openScript(item) { if (item?.path) await showScript(vscode, item.path); },
     // The sidebar's ? button: the short "How it works" in the README.
     async help() { await vscode.env.openExternal(vscode.Uri.parse(HELP_URL)); },
     // Moves demos to the Trash (the Recycle Bin on Windows), after asking. From the
@@ -518,6 +541,23 @@ function createCommands(vscode, extensionPath, {runtime = () => recorderRuntime(
 // The request typed into Copilot Chat for a demo. It starts with /stand-in, so Copilot uses the Stand-in
 // skill, and names the demo's plan, so it works on the right demo; then what to do, with an example to
 // change.
+// A demo's script, <demo>-script.md, shown as a page to read, in a tab of its own.
+const SCRIPT = /[\\/]([^\\/]+)[\\/]\1-script\.md$/;
+async function showScript(vscode, file) {
+  const uri = vscode.Uri.file(file);
+  try { await vscode.commands.executeCommand('vscode.openWith', uri, 'vscode.markdown.preview.editor', {preview: false, preserveFocus: true}); }
+  catch {
+    try { await vscode.commands.executeCommand('markdown.showPreview', uri); }
+    catch { await vscode.commands.executeCommand('vscode.open', uri, {preview: false, preserveFocus: true}); }
+  }
+}
+
+// The local time, as demo folders are named: 2026-12-13-07-30.
+function stamp(d = new Date()) {
+  const p = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}-${p(d.getMinutes())}`;
+}
+
 // The script Plan a Demo opens without Copilot: the Stand-in Cut, to fill in before recording.
 const DEMO_SCRIPT = `# My demo script
 
@@ -529,20 +569,22 @@ Fill this in before you record. It follows the Stand-in Cut: here's the payoff, 
 
 ## Captions
 
-One short line each, about 42 characters, saying why it matters.
+One short line each, in quotes, about 42 characters, saying why it matters. Stand-in checks these
+against the plan's captions and says in the sidebar when they don't match.
 
-1. Here's ___. (Open on the payoff: the result, the answer, the new screen.)
-2. Until now, ___. (The problem, in one caption. Delete this line if it's obvious.)
-3. Now you just ___.
-4. Then ___.
-5. Then ___.
-6. And look: ___. (The moment that convinces.)
-7. Try it at ___. (What to do next.)
+1. "Here's ___." (Open on the payoff: the result, the answer, the new screen.)
+2. "Until now, ___." (The problem, in one caption. Delete this line if it's obvious.)
+3. "Now you just ___."
+4. "Then ___."
+5. "Then ___."
+6. "And look: ___." (The moment that convinces.)
+7. "Try it at ___." (What to do next.)
 
 ## Then
 
+- Save this file. It's this demo's script: it stays with the demo, under Script in the Stand-in sidebar.
 - Record a short demo of any site that's new to you first, to see how it behaves.
-- Record the real one, following the captions. Aim for under a minute. To move on to another site, type its address in Chrome's address bar.
+- Then choose Record on this demo in the sidebar, and record it following the captions. Aim for under a minute. To move on to another site, type its address in Chrome's address bar.
 - Open the demo's plan and put each caption before the step that shows it, such as {"action": "caption", "text": "Here's ..."}. Then choose Add Captions.
 `;
 
@@ -570,6 +612,10 @@ function copilotRequest(planPath, kind, shown = file => file, notes = []) {
   const plan = planPath ? ` (plan: ${shown(planPath)})` : '';
   if (kind === 'captions') return `/stand-in Add captions to ${which}${plan}. Put a short caption before each main step, saying what it shows.`;
   if (kind === 'effects') return `/stand-in Re-record ${which}${plan} with effects: highlight what each caption is about.`;
+  // The script and plan tell different stories: the one changed last is most likely what the person meant.
+  if (kind === 'script') return `/stand-in The script and plan of ${which}${plan} don't match. ` + (notes[0] === 'script'
+    ? "I changed the script last: make the plan's captions match it, then update the video."
+    : 'I changed the plan last: make the script match it.');
   if (kind === 'notes') return `/stand-in Improve ${which}${plan}, then update its video. Stand-in's editor's notes on it: ${notes.join(' ')}`;
   return `/stand-in Change ${which}${plan}: `;
 }
@@ -628,6 +674,17 @@ function activate(context) {
     vscode.tasks.onDidStartTask(event => sidebar.started(event.execution)),
     vscode.tasks.onDidEndTask(event => sidebar.ended(event.execution)));
   // Keep the list up to date as demos are made, renamed or deleted, in Finder too.
+  const scriptTimers = new Map();
+  const scriptWritten = uri => {
+    if (!SCRIPT.test(uri?.fsPath ?? '')) return;
+    clearTimeout(scriptTimers.get(uri.fsPath));
+    scriptTimers.set(uri.fsPath, setTimeout(() => {
+      scriptTimers.delete(uri.fsPath);
+      // A script the person is writing themselves, open in an editor, already shows what changed.
+      if ((vscode.window.visibleTextEditors ?? []).some(editor => editor.document?.uri?.fsPath === uri.fsPath)) return;
+      showScript(vscode, uri.fsPath).catch(() => {});
+    }, 700));
+  };
   let watchers = [];
   const watch = () => {
     for (const watcher of watchers) watcher.dispose();
@@ -635,6 +692,9 @@ function activate(context) {
       const watcher = vscode.workspace.createFileSystemWatcher(
         new vscode.RelativePattern(vscode.Uri.file(path.dirname(home)), `${HOME}/**`));
       watcher.onDidCreate(sidebar.refresh); watcher.onDidDelete(sidebar.refresh); watcher.onDidChange(sidebar.refresh);
+      // A script Copilot writes (or revises) opens for the person to read, so there's always something
+      // in front of them to approve. Any way a demo gets a story, it's this one file.
+      watcher.onDidCreate(scriptWritten); watcher.onDidChange(scriptWritten);
       return watcher;
     });
     sidebar.refresh();

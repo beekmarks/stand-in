@@ -42,7 +42,8 @@ works, the sidebar's top line says what's happening and what to do next (*Ready 
 
 Starting from scratch, with a website (or a few) and a story to tell? Choose **Plan a Demo**, the
 lightbulb at the top of the sidebar. With Copilot, it goes from idea to script to video with you,
-checking with you before it records anything; without it, it opens a script to fill in first. See
+checking with you before it records anything; without it, it starts a demo with a script to fill in,
+and **Record** on that demo records into it. See
 [starting from scratch](docs/recipes.md#im-starting-from-scratch).
 
 ## What you get
@@ -68,8 +69,9 @@ checking with you before it records anything; without it, it opens a script to f
 You need:
 
 - **VS Code 1.109 or newer.** [Download VS Code](https://code.visualstudio.com/).
-- **Google Chrome 153 or newer.** [Download Chrome](https://www.google.com/chrome/). Beta, Dev, Canary
-  and Chrome for Testing also work. Stand-in opens its own Chrome window.
+- **Google Chrome 153 or newer.** [Download Chrome](https://www.google.com/chrome/). Stand-in uses your
+  regular Chrome, in a window of its own. It turns to Chrome Beta, Dev or Canary only if your regular
+  Chrome is too old, since websites can behave differently in those.
 - **The Stand-in extension**, a `.vsix` file from a [project release](https://github.com/beekmarks/stand-in/releases)
   or your project maintainer.
 
@@ -81,7 +83,11 @@ with a button to get it.
 ## Make it better
 
 Every demo has a plan, `…-plan.json` beside its video: the list of your clicks and typing. Change the
-plan, and Stand-in updates the video to match.
+plan, and Stand-in updates the video to match. A demo with a story also has a script, `…-script.md`:
+its captions in order, as plain lines, and the page that shows each one. However a demo started,
+Copilot writes or updates the script before it changes the captions, and it opens in a tab for you to
+approve. If the script and the plan stop matching (say you change a caption in one of them), the
+sidebar marks the script *doesn't match the plan*; the plan is what gets recorded.
 
 - **Add Captions** puts the plan's captions and pauses into the video you recorded, in a few seconds,
   without visiting the site again, so it always works. Start here.
