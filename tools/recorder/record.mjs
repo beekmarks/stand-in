@@ -789,6 +789,9 @@ class StepBuilder {
       case 'history':
         this.steps.push({action: 'goto', url: ev.url, note: 'captured: you went back or forward in the browser'});
         break;
+      case 'address':
+        this.steps.push({action: 'goto', url: ev.url, note: 'captured: you typed this address'});
+        break;
       case 'enter':
         if (this.typing && this.sameBox(ev, target)) {
           this.typing.submit = true;
@@ -2667,10 +2670,33 @@ async function liveCapture({ctx, page, plan, planPath, profileDir, settings = {}
     });
   });
   await ctx.addInitScript(captureInit);
-  page.on('framenavigated', frame => { if (armed && frame === page.mainFrame()) builder.noteNavigation(Date.now()); });
+  // Typing an address in Chrome's address bar happens outside the page, so nothing in it records it. Chrome's
+  // own history says how each page was reached: a new entry reached by typing (or from the address bar's
+  // suggestions) is recorded as going to that page. Entries seen before are going back or forward, which
+  // the page records itself.
+  const history = await page.context().newCDPSession(page).catch(() => null);
+  const seen = new Set();
+  const entries = async () => (await history?.send('Page.getNavigationHistory').catch(() => null)) ?? null;
+  const TYPED = new Set(['typed', 'generated', 'keyword', 'keyword_generated', 'auto_bookmark']);
+  page.on('framenavigated', frame => {
+    if (!armed || frame !== page.mainFrame()) return;
+    builder.noteNavigation(Date.now());
+    const t = Date.now();
+    queue = queue.then(async () => {
+      const h = await entries(), entry = h?.entries[h.currentIndex];
+      if (!entry || seen.has(entry.id)) return;
+      seen.add(entry.id);
+      if (TYPED.has(entry.transitionType) && /^https?:/.test(entry.url)) builder.add({kind: 'address', url: entry.url, t}, null);
+    }).catch(() => {});
+  });
   return {
     // `startedAt`: when the video began (Date.now()), so each step's moment in the video can be kept.
-    arm(url, startedAt) { startUrl = url; videoStart = startedAt; armed = true; },
+    arm(url, startedAt) {
+      startUrl = url; videoStart = startedAt; armed = true;
+      // The pages already in the tab's history aren't typed during the recording. Queued, so it's done
+      // before any navigation after it is looked at.
+      queue = queue.then(async () => { for (const entry of (await entries())?.entries ?? []) seen.add(entry.id); }).catch(() => {});
+    },
     disarm() { armed = false; },
     async finish() {
       // Actions still being worked out when the tab crashed may never finish: keep what's done.
@@ -2846,8 +2872,8 @@ function matchTimeline(steps, recorded) {
   return times;
 }
 // ------------------------------------------------------------------------------------------
-// Editor's notes: what might make a finished video better, from what is known about how people watch
-// promos and walkthroughs. Most watch with the sound off and decide in the first few seconds whether
+// Editor's notes: what might make a finished video better, from the Stand-in Cut (docs/the-stand-in-cut.md),
+// which comes from what is known about how people watch promos and walkthroughs. Most watch with the sound off and decide in the first few seconds whether
 // to keep watching; videos under a minute hold attention best; viewers drift after about seven steps;
 // a caption longer than one line (about 42 characters) tends to be skipped. They are advice, not rules:
 // the person may be making another kind of video, and has the final say. A note the plan lists in
@@ -2897,7 +2923,7 @@ function editorNotes({plan, steps = [], source, seconds}) {
 // Shows the notes after the video is made, and returns them for the result.
 function giveNotes(notes) {
   if (!notes.length) return notes;
-  log(notes.length === 1 ? "Editor's note:" : "Editor's notes:");
+  log(notes.length === 1 ? "Editor's note, from the Stand-in Cut:" : "Editor's notes, from the Stand-in Cut:");
   for (const {text} of notes) log(`  - ${text}`);
   log(`  If the video is the way you want it, add "keepAsIs": ${JSON.stringify(notes.map(n => n.id))} to its plan, ` +
     "and Stand-in won't mention " + (notes.length === 1 ? 'it' : 'them') + ' again.');

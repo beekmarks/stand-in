@@ -387,6 +387,16 @@ function createCommands(vscode, extensionPath, {runtime = () => recorderRuntime(
       });
     },
     async askCopilot(item) { await askCopilot(planOf(item), item?.ask === 'captions' ? 'captions' : 'change'); },
+    // Starting from zero: with Copilot, a conversation from idea to video; without it, a script to fill in.
+    async planDemo() {
+      if (copilot()) {
+        const query = '/stand-in Help me plan a demo from scratch. The websites to use: ';
+        try { return await vscode.commands.executeCommand('workbench.action.chat.open', {query, isPartialQuery: true, mode: 'agent'}); }
+        catch {}
+      }
+      const doc = await vscode.workspace.openTextDocument({language: 'markdown', content: DEMO_SCRIPT});
+      await vscode.window.showTextDocument(doc);
+    },
     // The Settings panel: for the demo it was chosen on, or (from the top of the sidebar) the next demo.
     async settings(item) {
       const panel = settingsPanel?.();
@@ -508,6 +518,34 @@ function createCommands(vscode, extensionPath, {runtime = () => recorderRuntime(
 // The request typed into Copilot Chat for a demo. It starts with /stand-in, so Copilot uses the Stand-in
 // skill, and names the demo's plan, so it works on the right demo; then what to do, with an example to
 // change.
+// The script Plan a Demo opens without Copilot: the Stand-in Cut, to fill in before recording.
+const DEMO_SCRIPT = `# My demo script
+
+Fill this in before you record. It follows the Stand-in Cut: here's the payoff, here's how, here's what's next.
+
+**Who it's for:**
+**What they should do after watching:**
+**Websites, in order:**
+
+## Captions
+
+One short line each, about 42 characters, saying why it matters.
+
+1. Here's ___. (Open on the payoff: the result, the answer, the new screen.)
+2. Until now, ___. (The problem, in one caption. Delete this line if it's obvious.)
+3. Now you just ___.
+4. Then ___.
+5. Then ___.
+6. And look: ___. (The moment that convinces.)
+7. Try it at ___. (What to do next.)
+
+## Then
+
+- Record a short demo of any site that's new to you first, to see how it behaves.
+- Record the real one, following the captions. Aim for under a minute. To move on to another site, type its address in Chrome's address bar.
+- Open the demo's plan and put each caption before the step that shows it, such as {"action": "caption", "text": "Here's ..."}. Then choose Add Captions.
+`;
+
 // Keeps a demo as it is: the editor's notes named here aren't given again for it. Saved in the plan, the
 // person's own file, where Copilot sees it too.
 function keepAsIs(planPath, ids) {

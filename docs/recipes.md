@@ -93,23 +93,39 @@ Start it as you normally do, then record its address, such as `localhost:3000` o
 `localhost`. After you change the prototype, leave it running on the same address and use
 **Re-record with Effects** to walk through the same path again on the new version.
 
+## I'm starting from scratch
+
+You have a website, or a few, and something to show, but no script yet. Choose **Plan a Demo**: the
+lightbulb at the top of the Stand-in sidebar, or **Stand-in: Plan a Demo** in the Command Palette.
+
+**With Copilot,** it starts a conversation that goes from idea to video:
+
+1. Copilot asks who the video is for, what they should do after watching, and which sites it uses.
+2. It looks at the sites and proposes a script, following [the Stand-in Cut](the-stand-in-cut.md): a
+   caption for each beat, and the page that shows it. You approve it or change it. Nothing is recorded
+   until you say so.
+3. It tries the script out without recording, to check every site lets it through. If one needs a
+   sign-in or shows a security check, it tells you and suggests a way round.
+4. It records the demo, or you do, following the script. Then you get the video, its length, and any
+   editor's notes.
+
+**Without Copilot,** **Plan a Demo** opens a script to fill in: the Stand-in Cut's blanks, and space for
+the sites you'll use. Fill it in, record a short demo of each site first if it's new to you, then record
+the real one by hand, following the script. Afterwards, open the plan and put each line of the script
+before the step that shows it, as a caption, and choose **Add Captions**.
+
+A story can move between sites. While recording, type the next site's address in Chrome's address bar,
+and the plan records going there, so the demo can be re-recorded too. To see a finished three-site script, open `examples/stand-in-by-stand-in.json`
+from the repository.
+
 ## How do I make a demo people want to watch?
 
-Treat the captions as the script, and make everything else serve them. Most people watch with the
-sound off and decide within seconds whether to keep watching, so the captions do the talking and the
-opening does the selling. This matters most when you add captions and highlights to a demo, or write
-steps of your own:
+Follow [the Stand-in Cut](the-stand-in-cut.md): write the captions first as a short story (here's the
+payoff, here's how, here's what's next), then give each caption the steps that show it. In the plan,
+that means:
 
-- **Know who it's for and what they should do next.** That decides where you start and how you end.
-- **Open with the payoff.** Start on the thing worth seeing (the result, the answer, the new screen),
-  not a home page or a sign-in.
-- **One promise, about seven beats, under a minute.** Write the captions first, as the story you want
-  to tell, one idea each, with the best one in the first half. Keep each to one line (about 42
-  characters) that says why it matters. Put the rest in a second demo.
-- **End with what to do next**, such as *"Try it at example.net/start"*.
 - **Show exactly what each caption says.** Under each caption, keep only the steps that get to the
-  thing it talks about and show it: one click, some typing, or one highlight on that very thing. Cut
-  steps that are only there to fill time.
+  thing it talks about and show it: one click, some typing, or one highlight on that very thing.
 - **Put the caption on the right screen.** A caption appears once the step before it is done. If it
   describes a new page, or something further down, put it after the `goto` or `scroll` that gets there.
   To take a caption away before moving on, add `{"action": "caption", "text": null}`.
@@ -120,16 +136,10 @@ steps of your own:
 - **End on a clean screen:** no open menu or suggestion list, with the last caption over the last
   thing worth seeing.
 
-These are what usually works for promos and walkthroughs. If you're making another kind of video (a
-training video, a slow-paced tour for a kiosk, a record of a bug), follow your own judgment.
-
-Then watch it once from start to finish. If a moment drags or a caption sits on the wrong screen, fix
-that step and choose **Re-record with Effects**. Stand-in helps here too, as your editor: when it sees
-something that might be better (a slow start, a long video, a still stretch, missing or long captions,
-too many steps), the "Your video is ready" message ends with an **editor's note**, and **Show Details**
-lists them all. You have the final say. **Improve with Copilot** asks Copilot to make those changes;
-**Keep As Is** tells Stand-in the video is the way you want it, and it won't mention them again for
-that demo.
+Then watch it once from start to finish, fix any step that drags or any caption on the wrong screen,
+and choose **Re-record with Effects**. Stand-in's editor's notes point out where a video strays from
+the cut. You have the final say: **Improve with Copilot** asks Copilot to make the changes, and **Keep
+As Is** tells Stand-in the video is the way you want it.
 
 ## How do I make every demo look the same?
 

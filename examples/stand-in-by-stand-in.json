@@ -1,0 +1,50 @@
+{
+  "description": "A three-site story written to the Stand-in Cut: the Stand-in repository on GitHub, its website and Wikipedia, with a goto between sites and each caption on the page it describes. Re-record it with effects to see it work. It uses real websites, so they may have changed since it was written.",
+  "title": "Stand-in, by Stand-in",
+  "url": "https://github.com/beekmarks/stand-in",
+  "zoom": 1.25,
+  "cursorSize": 34,
+  "accent": "#FF4438",
+  "leadInMs": 1500,
+  "tailMs": 2500,
+  "timeout": 15000,
+  "steps": [
+    {"action": "caption", "text": "Stand-in records website demos."},
+    {"action": "highlight", "target": {"text": "A VS Code extension that records"}, "ms": 2000},
+
+    {"action": "caption", "text": "It lives in VS Code…"},
+    {"action": "scroll", "to": {"role": "img", "name": "Stand-in in VS Code"}, "duration": 1500},
+    {"action": "highlight", "target": {"role": "img", "name": "Stand-in in VS Code"}, "ms": 2200},
+
+    {"action": "caption", "text": "…and works with other agents too."},
+    {"action": "scroll", "to": {"css": "article table"}, "duration": 1500},
+    {"action": "highlight", "target": {"css": "article table"}, "ms": 2200},
+
+    {"action": "goto", "url": "https://www.ungodly.fun/stand-in/"},
+    {"action": "caption", "text": "Its website shows how: three steps."},
+    {"action": "scroll", "to": {"css": "ol.steps"}, "duration": 1200},
+    {"action": "highlight", "target": {"css": "ol.steps"}, "ms": 2500},
+
+    {"action": "scroll", "to": {"text": "Does my internet connection matter?"}, "duration": 1200},
+    {"action": "caption", "text": "It's upfront about what can go wrong."},
+    {"action": "click", "target": {"text": "Does my internet connection matter?"}},
+    {"action": "highlight", "target": {"text": "Stand-in records the website as fast as your connection"}, "ms": 2500},
+
+    {"action": "goto", "url": "https://en.wikipedia.org/wiki/Main_Page"},
+    {"action": "evaluate", "js": "document.head.append(Object.assign(document.createElement('style'), {textContent: '#centralNotice { display: none !important; }'})); document.cookie = 'centralnotice_hide_fundraising=' + encodeURIComponent(JSON.stringify({v: 1, created: Math.floor(Date.now() / 1000), reason: 'close'})) + '; domain=.wikipedia.org; path=/; max-age=604800'", "note": "Hides Wikipedia's fundraising banner on this page and, as its own Close button does, on the next."},
+    {"action": "caption", "text": "So why the name?"},
+    {"action": "type", "target": {"role": "searchbox", "name": "Search Wikipedia"}, "text": "Stand-in", "submit": true},
+    {"action": "waitFor", "url": "**/wiki/Stand-in"},
+
+    {"action": "caption", "text": "A stand-in does the setup for the star."},
+    {"action": "highlight", "target": {"text": "substitutes for the actor before filming"}, "ms": 3000},
+
+    {"action": "caption", "text": "You're the star. It does the clicking."},
+    {"action": "wait", "ms": 1500},
+    {"action": "caption", "text": null},
+
+    {"action": "goto", "url": "https://www.ungodly.fun/stand-in/"},
+    {"action": "caption", "text": "Get it at ungodly.fun/stand-in"},
+    {"action": "hover", "target": {"role": "link", "name": "Install for VS Code"}, "ms": 2000}
+  ]
+}

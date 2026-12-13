@@ -23,6 +23,9 @@ and don't point the person to them.
 
 ## Choose the workflow
 
+- If the person is starting from zero (they have a website, or several, and a goal rather than a list of
+  steps: "help me plan a demo", "make a video about our new onboarding"), use **Planning a demo from
+  zero**.
 - If the person describes what they want shown and asks you to do it, use **Assistant-directed recording**.
 - If they want to operate the site themselves, use **Manual recording**.
 - Ask for the URL or essential actions if missing. Do not ask them to choose a workflow if their request
@@ -37,6 +40,33 @@ and don't point the person to them.
   `testId`s) for the path they want shown, and name each demo after that path with `rename`, since
   local demos are otherwise all named after `localhost`. After the prototype changes, re-record with
   effects to update the video.
+
+## Planning a demo from zero
+
+Here you're the story editor before anything is shot: help the person turn their sites and goal into a
+script, get their approval, then make it. Follow "Scripting a demo: the Stand-in Cut" throughout.
+
+1. **Brief.** Ask once, in one message, for what you don't know yet: who will watch it and what they
+   should do afterwards, which websites it uses (and the pages that matter, if they know), and whether any
+   need a sign-in. If they'd rather not say, go ahead with your best reading and say what you assumed.
+2. **Look.** Use read-only browser inspection to see the sites: find the payoff (the result or screen
+   worth seeing) and the path to it. Don't submit forms or change anything.
+3. **Propose the script.** Fill in the Stand-in Cut and show it as a short numbered list, one line per
+   beat: the caption, the site and page it's shown on, and what happens there. About 5 to 7 beats, under
+   a minute. Say how long you expect it to run. Then ask the person to approve or change it, and how
+   they'd like to record it: you perform it, or they do it by hand following the script. Don't record
+   anything until they've said to.
+4. **Scout.** Write the plan (a demo folder named after the first site, as in "Assistant-directed
+   recording"), with a `goto` for each new site, captions where the script puts them, and steps that
+   show each beat. Run it with `--rehearse` and fix what fails. If a site shows a security check or needs
+   a sign-in, tell the person and offer a way through: they sign in during a short recording of their
+   own first, or the story moves that beat to another page or site.
+5. **Record.** If you perform it, record with `effects` and check it as step 8 of the Stand-in Cut
+   section says. If they record by hand, use "Manual recording", give them the script to follow, and
+   afterwards put each caption before the step that shows it in their plan and run `captions`.
+6. **Hand it over.** Name the demo after the story with `rename` (such as "Spring launch"), link the
+   video, and give its length, the beats as the person will see them, and any editor's notes, with what
+   you'd do about them.
 
 ## Assistant-directed recording
 
@@ -117,11 +147,13 @@ you to, and then move whole demo folders to the Trash rather than deleting them 
 never delete a demo's plan or its hidden files (`.footage.mp4`, `.timeline.json`, `.video.json`) on
 their own. Never make copies or versions of a demo's video: Stand-in keeps one per demo.
 
-## Scripting a demo people want to watch
+## Scripting a demo: the Stand-in Cut
 
 Whenever you write a plan's captions and highlights, or add steps to tell a story rather than replay
-what the person did, write the script first and the JSON second. A demo is a short story told with
-captions; every step either shows what the caption on screen says or gets the viewer to it. What
+what the person did, write the script first and the JSON second, following the Stand-in Cut, Stand-in's
+outline for a short demo worth watching: here's the payoff, here's how, here's what's next. Call it by
+that name when you explain a suggestion ("The Stand-in Cut opens on the payoff"). A demo is a short story
+told with captions; every step either shows what the caption on screen says or gets the viewer to it. What
 follows comes from how people actually watch demos: most watch with the sound off, so the captions are
 the narration; many decide within the first few seconds whether to keep watching; videos under a
 minute hold attention best, and about half the audience is gone by the halfway point; viewers drift
@@ -147,10 +179,16 @@ record of a bug), and then their judgment wins. So:
    question: who will watch it, and what should they do after watching (try the product, read the docs,
    approve the project)? That decides the opening, the beats and the last caption. If they'd rather not
    say, go ahead with your best reading and say what you assumed.
-1. **Write the story as captions first.** Open with the payoff, not the setup: the first beat shows
-   the thing worth seeing (the result, the answer, the new screen), not a home page or a sign-in. Make
-   one main promise, then the beats that prove it, then a last caption that says what to do next ("Try
-   it at example.net/start"). One caption per beat, a beat being one thing the viewer should take away.
+1. **Write the story as captions first, by filling in the cut.** Each line is a caption:
+
+   > **Here's** ___. (the payoff: the result, the answer, the new screen; not a home page or sign-in)
+   > **Until now,** ___. (the problem, in one caption; skip it if it's obvious)
+   > **Now you just** ___. **Then** ___. **Then** ___. (three to five beats, one action each)
+   > **And look:** ___. (the moment that convinces)
+   > **Try it at** ___. (what to do next)
+
+   Make one main promise, then the beats that prove it, then a last caption that says what to do next
+   ("Try it at example.net/start"). Adapt the wording to the demo; the shape is what matters. One caption per beat, a beat being one thing the viewer should take away.
    About 5 to 7 beats and under a minute, with the best one in the first half. Cut any beat that
    doesn't serve the promise; a second demo can cover the rest. Keep each caption to one line of 42
    characters or fewer, in plain words, saying why it matters ("Compare plans side by side") rather
@@ -225,8 +263,8 @@ step (default 3000). `tailMs` is how long the video runs on after the last step 
 - `pace` (`relaxed`, `normal`, `brisk`) scales everything, cursor movement and all pauses included.
   Use it for "slower" or "faster" overall; use `pauseAfter` for "longer gaps between steps" when the
   movement itself is fine.
-- If the person says the video is slow or has long pauses, look for the causes in "Scripting a demo
-  people want to watch" (step 5) before anything else.
+- If the person says the video is slow or has long pauses, look for the causes in
+  "Scripting a demo: the Stand-in Cut" (step 5) before anything else.
 - To linger at one point, insert `{"action": "wait", "ms": 2000}` after that step. Recorded plans
   already have `wait` steps with a `note` where the person paused: change their `ms` to lengthen or
   shorten those pauses; don't delete them unless asked. Waits and the start and end are the timing
@@ -236,8 +274,7 @@ step (default 3000). `tailMs` is how long the video runs on after the last step 
 - A caption is a step of its own: `{"action": "caption", "text": "Example caption"}`. It appears once
   the step before it is done and goes once the action after it is done (pointing, scrolling, waits and
   optional steps on the way, and waiting for an answer after it, count as part of that action). It is
-  read while that action plays, and stays up until there has been time to read it. See "Scripting a
-  demo people want to watch" for where to put captions.
+  read while that action plays, and stays up until there has been time to read it. See "Scripting a demo: the Stand-in Cut" for where to put captions.
 - For one caption that should stay up across several actions, add `"until": "next caption"`; it then
   stays, across page changes, until the next caption step, and `{"action": "caption", "text": null}`
   removes it.

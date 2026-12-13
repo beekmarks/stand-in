@@ -2,7 +2,6 @@
   "description": "Sample plan for the bundled fictional Harbor Financial site. Re-record it with effects to see captions, a highlight and a wait for a streamed assistant answer. No sign-in or real website involved.",
   "url": "sample-site/home.html",
   "zoom": 1.5,
-  "pace": "relaxed",
   "steps": [
     {"action": "caption", "text": "Meet the Harbor Assistant"},
     {"action": "highlight", "target": {"role": "link", "name": "Harbor Assistant"}, "ms": 1400},

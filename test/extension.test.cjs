@@ -13,11 +13,13 @@ const videos = fs.mkdtempSync(path.join(os.tmpdir(), 'stand-in-videos-'));
 
 function fixture({folders = [{name: 'Workspace', uri: {scheme: 'file', fsPath: '/work space'}}],
   input = 'https://example.com', selections = [], active, nodeProblem = null, errorChoice, messageChoice,
-  memory = memento(), workspaceMemory = memento(), runtime, documentsOpen = [], clipboard = [], chat = true, failCommands = []} = {}) {
+  memory = memento(), workspaceMemory = memento(), runtime, documentsOpen = [], clipboard = [], chat = true, failCommands = [],
+  copilot = true} = {}) {
   const tasks = [], errors = [], opened = [], messages = [], commandsRun = [], documents = [], endListeners = [],
     inputs = [], picks = [];
   const vscode = {
-    workspace: {workspaceFolders: folders, textDocuments: [...(active?.document ? [active.document] : []), ...documentsOpen]},
+    workspace: {workspaceFolders: folders, textDocuments: [...(active?.document ? [active.document] : []), ...documentsOpen],
+      openTextDocument: async document => document},
     window: {
       activeTextEditor: active,
       showInputBox: async options => {
@@ -69,7 +71,7 @@ function fixture({folders = [{name: 'Workspace', uri: {scheme: 'file', fsPath: '
   const revealed = [];
   const commands = createCommands(vscode, '/extension path', {memory, workspaceMemory, videosFolder: () => videos,
     runtime: runtime ?? (() => nodeProblem ? {problem: nodeProblem} : {command: 'node', env: {}}),
-    reveal: async file => revealed.push(file)});
+    reveal: async file => revealed.push(file), copilot: () => copilot});
   return {commands, tasks, errors, opened, messages, commandsRun, documents, finish, inputs, picks, memory, workspaceMemory, clipboard, revealed};
 }
 
@@ -266,7 +268,9 @@ test('the welcome shows the three steps and a Record button, and ? is in the sid
   assert.equal(welcome.view, 'standIn.demos');
   assert.match(welcome.contents, /1\. Click Record a website.*\n2\. Press Shift twice to start.*\n3\. Your video opens in a separate tab in VS Code/s);
   assert.match(welcome.contents, /\n\[Record a website\]\(command:standIn\.record\)\n/);
-  assert.match(welcome.contents, /Type \/stand-in in Copilot Chat/);
+  // Starting from scratch: Plan a Demo is offered there, and in the sidebar's title.
+  assert.match(welcome.contents, /\n\[Plan a demo\]\(command:standIn\.planDemo\)$/);
+  assert.ok(pkg.contributes.menus['view/title'].some(m => m.command === 'standIn.planDemo' && m.group.startsWith('navigation')));
   assert.ok(pkg.contributes.menus['view/title'].some(m => m.command === 'standIn.help' && m.group.startsWith('navigation')));
 });
 
@@ -493,6 +497,18 @@ test('Settings opens the panel for the demo it was chosen on, or for the next de
   assert.deepEqual(opened[2], {kind: 'next', home: path.join(dir, 'stand-in')});
 });
 
+test('Plan a Demo starts from zero: a planning conversation with Copilot, or a script to fill in without it', async () => {
+  const withCopilot = fixture({});
+  await withCopilot.commands.planDemo();
+  const asked = withCopilot.commandsRun.find(([command]) => command === 'workbench.action.chat.open');
+  assert.deepEqual(asked[1], {query: '/stand-in Help me plan a demo from scratch. The websites to use: ', isPartialQuery: true, mode: 'agent'});
+  const without = fixture({copilot: false});
+  await without.commands.planDemo();
+  assert.equal(without.commandsRun.find(([command]) => command === 'workbench.action.chat.open'), undefined);
+  assert.equal(without.documents.at(-1).language, 'markdown');
+  assert.match(without.documents.at(-1).content, /^# My demo script\n[\s\S]*1\. Here's ___\.[\s\S]*7\. Try it at ___\./);
+});
+
 test('without Copilot, Stand-in offers only what works: Settings, and adding a caption by hand', async () => {
   const {copilotInstalled, addExampleCaption} = require('../extension.cjs');
   assert.equal(copilotInstalled({extensions: {getExtension: id => id === 'GitHub.copilot-chat' ? {} : undefined}}), true);
@@ -501,7 +517,7 @@ test('without Copilot, Stand-in offers only what works: Settings, and adding a c
   const pkg = require('../package.json');
   assert.ok(pkg.contributes.menus['view/item/context'].filter(m => m.command === 'standIn.askCopilot').every(m => /standIn\.copilot/.test(m.when)));
   const welcome = pkg.contributes.viewsWelcome;
-  assert.match(welcome.find(w => w.when === 'standIn.copilot').contents, /Copilot Chat/);
+  assert.match(welcome.find(w => w.when === 'standIn.copilot').contents, /Copilot can help you plan it/);
   assert.doesNotMatch(welcome.find(w => w.when === '!standIn.copilot').contents, /Copilot/);
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stand-in-no-copilot-'));

@@ -1046,6 +1046,45 @@ test('going back in the browser, and typing in a box the site renames, are recor
   } finally { await ctx.close(); }
 });
 
+test('typing another site\'s address mid-recording is recorded as going there, so a story can span sites', {timeout: 60000}, async () => {
+  const site = name => createServer((req, res) => {
+    res.setHeader('Content-Type', 'text/html');
+    res.end(`<h1>${name}</h1><p><a href="/more">More from ${name}</a></p>`);
+  });
+  const first = site('First site'), second = site('Second site');
+  await Promise.all([first, second].map(server => new Promise(resolve => server.listen(0, '127.0.0.1', resolve))));
+  const url = server => `http://127.0.0.1:${server.address().port}`;
+  const ctx = await browser.newContext({viewport: {width: 800, height: 600}});
+  const page = await ctx.newPage();
+  const planPath = join(dir, 'two-sites.json');
+  try {
+    const plan = {fps: 30, viewport: {width: 800, height: 600}};
+    const capture = await liveCapture({ctx, page, plan, planPath, profileDir: dir});
+    const {done} = await liveRecording({ctx, page, plan, videoPath: join(dir, 'two-sites.mp4'), capture, startRecording: fakeRecorder});
+    await page.goto(url(first) + '/');
+    await doubleShift(page);
+    await waitForLiveState(page, 'recording');
+    await page.getByRole('link', {name: 'More from First site'}).click();
+    await page.waitForURL(/more/);
+    // As if typed in Chrome's address bar.
+    const cdp = await ctx.newCDPSession(page);
+    await cdp.send('Page.navigate', {url: url(second) + '/', transitionType: 'typed'});
+    await page.getByRole('heading', {name: 'Second site'}).waitFor();
+    await page.getByRole('link', {name: 'More from Second site'}).click();
+    await page.waitForURL(/more/);
+    // Back is recorded once, as before; the page it returns to isn't mistaken for a typed one.
+    await page.goBack();
+    await page.waitForTimeout(500);
+    await doubleShift(page);
+    await done;
+    const steps = JSON.parse(await readFile(planPath, 'utf8')).steps.filter(s => s.action !== 'wait');
+    assert.deepEqual(steps.map(s => [s.action, s.target?.name ?? s.url]),
+      [['click', 'More from First site'], ['goto', url(second) + '/'], ['click', 'More from Second site'], ['goto', url(second) + '/']],
+      JSON.stringify(steps));
+    assert.equal(steps[1].note, 'captured: you typed this address');
+  } finally { await ctx.close(); first.close(); second.close(); }
+});
+
 test('pointing that shows a tip or a menu is recorded even without a click', {timeout: 60000}, async () => {
   const html = `<p><a href="#plain">Just a link</a></p>
     <p><button aria-describedby="tip" id="info">Fees</button><span role="tooltip" id="tip" hidden>No fees on returns</span></p>
