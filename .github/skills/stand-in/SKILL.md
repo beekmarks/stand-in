@@ -21,6 +21,28 @@ This skill is written for VS Code with the Stand-in extension. In another editor
 the Settings panel and the buttons it mentions aren't there: use the recorder commands named beside them,
 and don't point the person to them.
 
+## Two tries, then ask
+
+Many popular sites behave differently when a program drives the browser: they show a different page,
+hide content, ignore clicks or put up a check. Watching an assistant struggle is frustrating, so don't
+make the person sit through it. This applies whenever you drive a site: looking at it, rehearsing,
+recording, re-recording, or fixing a step that failed.
+
+- Try on your own first. If the same step, page or site still won't do what's needed after a second try,
+  stop. A try is one look at the page, or one fix followed by one run; trying a different target for the
+  same step is the second try.
+- Tell the person plainly, in a few lines: what you were trying to do, what the site did instead (in
+  Stand-in's own words when it gave a message), and that sites often act differently when a program is
+  driving the browser.
+- Then offer ways forward, and let them choose:
+  1. **They do that part themselves.** They record the demo by hand, following the script, and you add
+     the captions afterwards. This is often the quickest way.
+  2. **They tell you exactly what to do there:** the button's exact words, which page to start on, what to
+     type, or that they need to sign in first. Try once more with that, then check in again.
+  3. **Change the story:** show that beat on another page or another site, or leave it out.
+- Never carry on silently, and never cycle through workarounds: no custom scripts, other browsers,
+  changing how the browser identifies itself, or getting around a security check.
+
 ## Choose the workflow
 
 - If the person is starting from zero (they have a website, or several, and a goal rather than a list of
@@ -50,17 +72,32 @@ script, get their approval, then make it. Follow "Scripting a demo: the Stand-in
    should do afterwards, which websites it uses (and the pages that matter, if they know), and whether any
    need a sign-in. If they'd rather not say, go ahead with your best reading and say what you assumed.
 2. **Look.** Use read-only browser inspection to see the sites: find the payoff (the result or screen
-   worth seeing) and the path to it. Don't submit forms or change anything.
-3. **Propose the script.** Fill in the Stand-in Cut and show it as a short numbered list, one line per
-   beat: the caption, the site and page it's shown on, and what happens there. About 5 to 7 beats, under
-   a minute. Say how long you expect it to run. Then ask the person to approve or change it, and how
-   they'd like to record it: you perform it, or they do it by hand following the script. Don't record
-   anything until they've said to.
+   worth seeing) and the path to it. Don't submit forms or change anything. If a site won't show you what
+   the person described, follow "Two tries, then ask".
+3. **Propose the script, in full, in your reply.** Fill in the Stand-in Cut, about 5 to 7 beats, under a
+   minute. Write the whole script in the same chat message that asks for approval, so the person can
+   read it before they answer: not only in a file, a plan or a tool call, and not as a summary ("a
+   seven-beat script about pricing"). Use this form:
+
+   > **Script: Spring launch** (about 45 seconds, for the sales team)
+   >
+   > 1. "Here's a sales report, built in seconds." *example.net/reports: the finished report*
+   > 2. "Until now, it took a morning of spreadsheets." *same page*
+   > 3. "Now you just pick the quarter." *example.net/reports: open the Quarter menu, choose Q2*
+   > 4. …
+   > 7. "Try it at example.net/reports." *the report, at the top*
+
+   Each line: the caption in quotes, then the site and page it's on and what happens there. Then ask
+   the person to approve it or say what to change, and how they'd like to record it: you perform it, or
+   they do it by hand following the script. If you ask with a question tool, put the script in your
+   message first: the tool may show only the question. When they ask for changes, show the whole
+   revised script again before asking again. Don't record anything until they've said to.
 4. **Scout.** Write the plan (a demo folder named after the first site, as in "Assistant-directed
    recording"), with a `goto` for each new site, captions where the script puts them, and steps that
-   show each beat. Run it with `--rehearse` and fix what fails. If a site shows a security check or needs
-   a sign-in, tell the person and offer a way through: they sign in during a short recording of their
-   own first, or the story moves that beat to another page or site.
+   show each beat. Run it with `--rehearse` and fix what fails, at most twice for any one step (see "Two
+   tries, then ask"). If a site shows a security check or needs a sign-in, tell the person straight away
+   and offer a way through: they sign in during a short recording of their own first, they record the
+   demo by hand following the script, or the story moves that beat to another page or site.
 5. **Record.** If you perform it, record with `effects` and check it as step 8 of the Stand-in Cut
    section says. If they record by hand, use "Manual recording", give them the script to follow, and
    afterwards put each caption before the step that shows it in their plan and run `captions`.
@@ -81,6 +118,7 @@ script, get their approval, then make it. Follow "Scripting a demo: the Stand-in
    selectors when needed. The inspection browser may not share the recorder's saved session. Do not submit
    forms or perform state-changing actions merely to inspect the site. If inspection is unavailable, use
    the person's supplied details, report uncertainty, and fix a failed target when evidence is available.
+   When a site won't cooperate, follow "Two tries, then ask".
 3. Use documented actions and user-facing targets such as `role`/`name`, `label` or `placeholder`.
    Include the requested input and submission, and waits for results the person wants shown. Use
    `waitForStable` when content streams or loads asynchronously; don't claim it proves the content is
@@ -128,7 +166,8 @@ script, get their approval, then make it. Follow "Scripting a demo: the Stand-in
    requested or needed. Before each re-recording or rehearsal using a saved session, get explicit
    approval and only then pass `--confirm-signed-in`. Re-recording revisits the site and may fail if its
    state has changed. A failed re-recording names the failing step and the reason; fix that step (target,
-   `timeout`, or `"optional": true`) rather than retrying blindly. The demo's video is left as it was.
+   `timeout`, or `"optional": true`) rather than retrying blindly, and after a second failure follow "Two
+   tries, then ask". The demo's video is left as it was.
    When a step ran out of time ("within 10 seconds") on a site that worked before, the connection is a
    likely cause: pages load at its speed. Say so, suggest trying again on a fast, steady connection (a
    wired network or strong Wi-Fi), and only then raise that step's `timeout` (such as 20000).

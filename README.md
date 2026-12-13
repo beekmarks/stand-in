@@ -45,9 +45,6 @@ lightbulb at the top of the sidebar. With Copilot, it goes from idea to script t
 checking with you before it records anything; without it, it opens a script to fill in first. See
 [starting from scratch](docs/recipes.md#im-starting-from-scratch).
 
-Shift on its own types nothing, so it never gets in the way of your demo. If pressing Shift twice does
-nothing, click the page and try again.
-
 ## What you get
 
 - **A video that's ready to share.** A standard MP4 that plays in QuickTime, Windows, PowerPoint,

@@ -104,8 +104,10 @@ lightbulb at the top of the Stand-in sidebar, or **Stand-in: Plan a Demo** in th
 2. It looks at the sites and proposes a script, following [the Stand-in Cut](the-stand-in-cut.md): a
    caption for each beat, and the page that shows it. You approve it or change it. Nothing is recorded
    until you say so.
-3. It tries the script out without recording, to check every site lets it through. If one needs a
-   sign-in or shows a security check, it tells you and suggests a way round.
+3. It tries the script out without recording, to check every site lets it through. Many sites behave
+   differently when a program drives the browser, so if a step still won't work after a second try,
+   Copilot stops and asks you rather than keep trying: you can do that part yourself, tell it exactly
+   what to click or type there, or change the story.
 4. It records the demo, or you do, following the script. Then you get the video, its length, and any
    editor's notes.
 
