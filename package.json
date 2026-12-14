@@ -1,9 +1,13 @@
 {
   "name": "stand-in",
   "displayName": "Stand-in",
-  "description": "Quick website demo recordings you can caption and re-record with effects.",
+  "description": "Turn a website walkthrough into a short, captioned demo video, in one take. Then add captions and highlights without a retake.",
   "version": "0.1.0",
   "publisher": "beekmarks",
+  "icon": "media/icon.png",
+  "galleryBanner": {"color": "#1E1A4D", "theme": "dark"},
+  "homepage": "https://www.ungodly.fun/stand-in/",
+  "pricing": "Free",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -13,7 +17,9 @@
     "vscode": "^1.109.0",
     "node": ">=22"
   },
-  "categories": ["Other"],
+  "categories": ["AI", "Other"],
+  "keywords": ["demo", "demo video", "screen recording", "screencast", "walkthrough", "captions", "video",
+    "product demo", "prototype", "onboarding", "tutorial", "chrome", "copilot", "web app", "mp4"],
   "main": "./extension.cjs",
   "extensionKind": ["workspace"],
   "contributes": {
